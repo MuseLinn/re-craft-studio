@@ -1,0 +1,20 @@
+{
+  "name": "re-craft-studio-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MuseLinn/re-craft-studio.git"
+  },
+  "description": "Single-source dual-target engineering repo for RE & Craft Studio (Antigravity Native + MusePi Track A).",
+  "scripts": {
+    "sync": "node scripts/sync-packages.mjs",
+    "doctor": "node core/scripts/doctor.mjs",
+    "bootstrap:check": "node core/scripts/bootstrap-deps.mjs --check",
+    "bootstrap:auto": "node core/scripts/bootstrap-deps.mjs --auto",
+    "validate:agy": "agy plugin validate --strict dist/antigravity-re-craft-studio",
+    "typecheck:musepi": "npx tsc -p packages/musepi/tsconfig.json --noEmit"
+  }
+}

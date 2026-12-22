@@ -1,0 +1,16 @@
+{
+  "re-craft-safety-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file|create_file|replace_file_content|call_mcp_tool|.*rebuild.*|.*export_evidence_bundle.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/pre-tool-guard.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

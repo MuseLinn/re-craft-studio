@@ -1,0 +1,31 @@
+{
+  "name": "musepi-re-craft-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/MuseLinn/re-craft-studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MuseLinn/re-craft-studio.git"
+  },
+  "description": "全栈逆向取证与高保真参考复现工作台：协同 REA 深度逆向与 Craft Anything 净室采集对比，内置零依赖首次自动安装校验与三轨验收闭环。",
+  "main": "./src/index.ts",
+  "files": [
+    "src",
+    "scripts",
+    "skills",
+    "assets",
+    "plugin.json",
+    "mcp.json",
+    "README.md"
+  ],
+  "musepi": {
+    "label": "RE & Craft Studio",
+    "description": "全栈逆向取证与高保真参考复现工作台（REA + Craft Anything 协同，零依赖首次自动安装配置）。",
+    "icon": "assets/logo.svg",
+    "extensions": [
+      "./src/index.ts"
+    ]
+  }
+}

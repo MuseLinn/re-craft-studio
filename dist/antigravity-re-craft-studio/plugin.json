@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "re-craft-studio",
+  "displayName": "RE & Craft Studio",
+  "version": "1.0.0",
+  "description": "全栈逆向取证与高保真参考复现工作台：协同 REA 深度逆向引擎与 Craft Anything 净室采集对比能力，内置零依赖首次自动安装校验，覆盖取证建档、设计 Token 提取、净室重构与三轨验收闭环。",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "MuseLinn",
+    "url": "https://github.com/MuseLinn"
+  },
+  "homepage": "https://github.com/MuseLinn/re-craft-studio",
+  "repository": "https://github.com/MuseLinn/re-craft-studio",
+  "license": "Apache-2.0",
+  "keywords": [
+    "reverse-engineering",
+    "clean-room",
+    "reproduction",
+    "rea",
+    "craft-anything",
+    "verification"
+  ],
+  "suggestedPrompts": [
+    "以净室模式提取这个网页的三视口布局、光感 Token 与交互状态树，并按当前项目技术栈高保真复现",
+    "只读深度逆向分析指定二进制/Electron/移动端包的核心特性，在 .agents/re-craft/ 输出带地址与符号锚点的 evidence.md",
+    "将参考算法与交互流程按净室规范等价重构到当前仓库，并执行像素、交互状态与黄金样本三轨对比验收"
+  ]
+}

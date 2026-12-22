@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "rea": {
+      "command": "npx",
+      "args": ["-y", "rea-agents@latest", "mcp"]
+    },
+    "craft": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/scripts/craft-bridge-mcp.mjs"]
+    }
+  }
+}

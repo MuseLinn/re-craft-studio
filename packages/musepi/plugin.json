@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "re-craft-studio",
+  "version": "1.0.0",
+  "description": "Full-stack reverse engineering forensics and high-fidelity clean-room reproduction workbench pairing REA with trimmed Craft Anything capture and verification tools.",
+  "author": {
+    "name": "MuseLinn",
+    "url": "https://github.com/MuseLinn"
+  },
+  "homepage": "https://github.com/MuseLinn/re-craft-studio",
+  "repository": "https://github.com/MuseLinn/re-craft-studio",
+  "license": "Apache-2.0",
+  "keywords": [
+    "reverse-engineering",
+    "clean-room",
+    "reproduction",
+    "rea",
+    "craft-anything",
+    "verification"
+  ]
+}

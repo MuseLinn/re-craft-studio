@@ -1,0 +1,10 @@
+# Dependencies and caches
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+
+# Local runtime state (never commit)
+.re-craft-studio/
+.agents/re-craft/
