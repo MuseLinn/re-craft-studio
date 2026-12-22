@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>RE &amp; Craft Studio — 环境自检</title>
+<style>
+  :root {
+    --bg: var(--color-background-primary, #0b0f17);
+    --surface: var(--color-background-secondary, #111827);
+    --surface-2: var(--color-background-tertiary, #182235);
+    --fg: var(--color-text-primary, #e6edf7);
+    --fg-muted: var(--color-text-secondary, #94a3b8);
+    --border: var(--color-border-primary, rgba(148, 163, 184, 0.18));
+    --accent: #3b82f6;
+    --cyan: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --font-sans: var(--font-sans, "Inter", system-ui, -apple-system, sans-serif);
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: transparent;
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .card {
+    background: linear-gradient(180deg, #101726 0%, #0b0f17 100%);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+  }
+  .title { font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; }
+  .sub { font-size: 11px; color: var(--fg-muted); font-family: var(--font-mono); }
+  .mode-switch {
+    display: inline-flex; padding: 2px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid var(--border);
+  }
+  .mode-btn {
+    border: 0; background: transparent; color: var(--fg-muted);
+    font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+    cursor: pointer; transition: background 140ms ease, color 140ms ease;
+  }
+  .mode-btn.active {
+    background: var(--accent); color: #fff;
+    box-shadow: 0 0 12px rgba(59, 130, 246, 0.35);
+  }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 8px; margin-bottom: 12px;
+  }
+  .tile {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 10px;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .tile-name { font-weight: 600; font-size: 12px; }
+  .badge {
+    font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+    font-family: var(--font-mono);
+  }
+  .b-ok { background: rgba(34, 197, 94, 0.14); color: #86efac; }
+  .b-miss { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
+  .b-opt { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
+  .tile-meta { font-size: 10.5px; color: var(--fg-muted); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .foot {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap;
+    border-top: 1px solid var(--border); padding-top: 10px;
+  }
+  .hint { font-size: 11.5px; color: var(--fg-muted); flex: 1; min-width: 180px; }
+  .actions { display: flex; gap: 8px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--fg);
+    border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: transform 120ms ease, border-color 140ms ease, background 140ms ease;
+  }
+  .btn:hover { border-color: rgba(56, 189, 248, 0.5); }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary {
+    background: linear-gradient(135deg, #2563eb, #3b82f6);
+    border-color: rgba(56, 189, 248, 0.45); color: #fff;
+  }
+  .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+  .toast {
+    margin-top: 8px; font-size: 11.5px; padding: 6px 10px; border-radius: 8px;
+    background: rgba(56, 189, 248, 0.12); color: #bae6fd;
+    border: 1px solid rgba(56, 189, 248, 0.25); display: none;
+  }
+  .toast.show { display: block; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head">
+    <div class="brand">
+      <span class="dot"></span>
+      <div>
+        <div class="title">RE &amp; Craft Studio · 环境与模式</div>
+        <div class="sub" id="subLine">等待宿主数据…</div>
+      </div>
+    </div>
+    <div class="mode-switch" role="group" aria-label="分析深度模式">
+      <button class="mode-btn active" id="btnClean" type="button">Clean-Room</button>
+      <button class="mode-btn" id="btnDeep" type="button">Deep</button>
+    </div>
+  </div>
+  <div class="grid" id="engineGrid"></div>
+  <div class="foot">
+    <div class="hint" id="hintLine">首次使用免装 Rust，自动下载并校验官方 SHA-256 便携包。</div>
+    <div class="actions">
+      <button class="btn" id="btnRefresh" type="button">刷新状态</button>
+      <button class="btn btn-primary" id="btnBootstrap" type="button">一键自动下载/配置</button>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(() => {
+  let nextId = 1;
+  const pending = new Map();
+  let state = { initialized: false, craftAnythingReady: false, mode: "clean-room", backends: [] };
+  let hostCaps = {};
+
+  function post(msg) {
+    window.parent.postMessage(msg, "*");
+  }
+  function rpc(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error("timeout: " + method));
+      }, 25000);
+      pending.set(id, { resolve, reject, timer });
+      post({ jsonrpc: "2.0", id, method, params });
+    });
+  }
+  function notify(method, params) {
+    post({ jsonrpc: "2.0", method, params });
+  }
+  function applyVars(vars) {
+    if (!vars || typeof vars !== "object") return;
+    for (const [k, v] of Object.entries(vars)) {
+      if (typeof v === "string") document.documentElement.style.setProperty(k, v);
+    }
+  }
+  function reportSize() {
+    const h = Math.min(780, Math.ceil(document.documentElement.scrollHeight));
+    notify("ui/notifications/size-changed", { height: h });
+  }
+  function showToast(text) {
+    const el = document.getElementById("toast");
+    el.textContent = text;
+    el.classList.add("show");
+    reportSize();
+    setTimeout(() => { el.classList.remove("show"); reportSize(); }, 4500);
+  }
+
+  function render() {
+    const mode = state.mode === "deep" ? "deep" : "clean-room";
+    document.getElementById("btnClean").classList.toggle("active", mode === "clean-room");
+    document.getElementById("btnDeep").classList.toggle("active", mode === "deep");
+    document.getElementById("subLine").textContent =
+      (state.initialized ? "已初始化" : "待初始化") + " · " + (state.studioHome || "~/.re-craft-studio");
+
+    const engines = [
+      { name: "REA", ok: true, opt: false, meta: "npx rea-agents" },
+      {
+        name: "Craft CLI",
+        ok: Boolean(state.craftAnythingReady),
+        opt: false,
+        meta: state.craftAnything?.source || (state.craftAnythingReady ? "ready" : "未安装"),
+      },
+      ...["ghidra", "rizin", "frida", "adb"].map((k) => {
+        const hit = (state.backends || []).find((b) => b.name === k);
+        return {
+          name: k.charAt(0).toUpperCase() + k.slice(1),
+          ok: Boolean(hit?.installed),
+          opt: true,
+          meta: hit?.installed ? (hit.version || "ready") : "按需安装",
+        };
+      }),
+    ];
+
+    const grid = document.getElementById("engineGrid");
+    grid.innerHTML = "";
+    for (const e of engines) {
+      const tile = document.createElement("div");
+      tile.className = "tile";
+      const cls = e.ok ? "b-ok" : e.opt ? "b-opt" : "b-miss";
+      const label = e.ok ? "READY" : e.opt ? "OPT" : "MISSING";
+      tile.innerHTML =
+        `<div class="tile-top"><span class="tile-name">${e.name}</span><span class="badge ${cls}">${label}</span></div>` +
+        `<div class="tile-meta" title="${String(e.meta).replace(/"/g, "&quot;")}">${e.meta}</div>`;
+      grid.appendChild(tile);
+    }
+
+    const btn = document.getElementById("btnBootstrap");
+    if (state.craftAnythingReady && state.initialized) {
+      btn.textContent = "已就绪 · 重新校验";
+      document.getElementById("hintLine").textContent = "核心引擎全部就绪，可直接进入复现或逆向取证。";
+    } else {
+      btn.textContent = "一键自动下载/配置";
+      document.getElementById("hintLine").textContent = "缺失 Craft Anything CLI：免装 Rust，自动校验 SHA-256。";
+    }
+    reportSize();
+  }
+
+  function ingestResult(payload) {
+    const sc = payload?.structuredContent || payload;
+    if (!sc || typeof sc !== "object") return;
+    if ("craftAnythingReady" in sc || "initialized" in sc || "backends" in sc) {
+      state = { ...state, ...sc };
+      render();
+    }
+  }
+
+  async function refresh() {
+    try {
+      const res = await rpc("tools/call", { name: "re_craft_bootstrap_status", arguments: {} });
+      ingestResult(res);
+    } catch (err) {
+      showToast("刷新失败：" + err.message);
+    }
+  }
+
+  async function switchMode(mode) {
+    state.mode = mode;
+    render();
+    try {
+      await rpc("tools/call", { name: "re_craft_ui_set_mode", arguments: { mode } });
+      showToast("已切换至 " + (mode === "deep" ? "Deep 深度模式" : "Clean-Room 净室模式"));
+    } catch (err) {
+      showToast("模式同步提示：" + err.message);
+    }
+  }
+
+  async function triggerBootstrap() {
+    const btn = document.getElementById("btnBootstrap");
+    btn.disabled = true;
+    btn.textContent = "正在校验/自举…";
+    try {
+      if (hostCaps && hostCaps.message) {
+        await rpc("ui/message", {
+          role: "user",
+          content: [{ type: "text", text: "请运行 RE & Craft Studio 的一键自动安装配置（`node scripts/bootstrap-deps.mjs --auto`），完成后继续当前任务。" }],
+        });
+        showToast("已向会话发送一键自举指令。");
+      } else {
+        const res = await rpc("tools/call", { name: "re_craft_ui_run_bootstrap", arguments: { mode: "auto" } });
+        ingestResult(res);
+        showToast("自举完成！");
+      }
+    } catch (err) {
+      showToast("触发失败：" + err.message);
+    } finally {
+      btn.disabled = false;
+      render();
+    }
+  }
+
+  document.getElementById("btnClean").addEventListener("click", () => switchMode("clean-room"));
+  document.getElementById("btnDeep").addEventListener("click", () => switchMode("deep"));
+  document.getElementById("btnRefresh").addEventListener("click", refresh);
+  document.getElementById("btnBootstrap").addEventListener("click", triggerBootstrap);
+
+  window.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && pending.has(msg.id)) {
+      const p = pending.get(msg.id);
+      pending.delete(msg.id);
+      clearTimeout(p.timer);
+      if (msg.error) p.reject(new Error(msg.error.message || "RPC error"));
+      else p.resolve(msg.result);
+      return;
+    }
+    if (msg.method === "ping" && msg.id !== undefined) {
+      post({ jsonrpc: "2.0", id: msg.id, result: {} });
+      return;
+    }
+    if (msg.method === "ui/notifications/tool-result") {
+      ingestResult(msg.params);
+    } else if (msg.method === "ui/notifications/host-context-changed") {
+      if (msg.params?.styles?.variables) applyVars(msg.params.styles.variables);
+    }
+  });
+
+  render();
+  rpc("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appCapabilities: {},
+    appInfo: { name: "re-craft-doctor-card", version: "1.0.0" },
+  })
+    .then((init) => {
+      hostCaps = init?.hostCapabilities || {};
+      if (init?.hostContext?.styles?.variables) applyVars(init.hostContext.styles.variables);
+      notify("ui/notifications/initialized", {});
+      return refresh();
+    })
+    .catch(() => {
+      // Previewed standalone outside an MCP Apps host — keep demo layout usable.
+      render();
+    });
+})();
+</script>
+</body>
+</html>

@@ -19,12 +19,83 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import {
+	getAnalysisMode,
+	readArtifactFile,
+	scanWorkspaceState,
+	setAnalysisMode,
+} from "./workspace-state.mjs";
 
 const SERVER_NAME = "re-craft-bridge";
-const SERVER_VERSION = "1.0.0";
+const SERVER_VERSION = "1.1.0";
 const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const IS_MUSEPI_CLIENT = process.argv.includes("--client=musepi");
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const UI_DIR = resolve(SCRIPT_DIR, "..", "ui");
+
+const DOCTOR_CARD_URI = "ui://re-craft-studio/doctor-card.html";
+const WORKBENCH_URI = "ui://re-craft-studio/workbench.html";
+const MCP_APP_MIME = "text/html;profile=mcp-app";
+
+const UI_RESOURCES = [
+	{
+		uri: DOCTOR_CARD_URI,
+		name: "RE & Craft Doctor Card",
+		title: "RE & Craft 环境与模式卡片",
+		description: "Inline environment readiness, Clean-Room/Deep mode toggle, and one-click bootstrap card.",
+		mimeType: MCP_APP_MIME,
+		file: "doctor-card.html",
+		_meta: {
+			ui: { prefersBorder: false },
+			"com.google.antigravity/ui": { scrollable: false },
+		},
+	},
+	{
+		uri: WORKBENCH_URI,
+		name: "RE & Craft Workbench",
+		title: "RE & Craft Workbench",
+		description: "Visual diff (Split Slider / Onion Skin / Pixel Diff), Spec & Tokens, and 4-step Evidence & Ledger workbench.",
+		mimeType: MCP_APP_MIME,
+		file: "workbench.html",
+		_meta: {
+			ui: { prefersBorder: false },
+		},
+	},
+];
+
+const INLINE_DOCTOR_META = {
+	ui: { resourceUri: DOCTOR_CARD_URI },
+};
+
+const WORKBENCH_INLINE_META = {
+	ui: { resourceUri: WORKBENCH_URI },
+};
+
+const WORKBENCH_PANE_META = {
+	ui: { resourceUri: WORKBENCH_URI },
+	"com.google.antigravity/ui": {
+		entrypoints: [
+			{ type: "aux_pane", title: "RE & Craft Workbench", hideFloatingComposer: true },
+			{ type: "global", title: "RE & Craft Workbench" },
+		],
+	},
+};
+
+const FILE_VIEWER_META = {
+	ui: { resourceUri: WORKBENCH_URI, visibility: ["app"] },
+	"com.google.antigravity/ui": {
+		entrypoints: [
+			{ type: "file", title: "RE & Craft Workbench", extensions: [".recraft.json", ".cany"] },
+		],
+	},
+};
+
+const APP_ONLY_META = {
+	ui: { visibility: ["app"] },
+};
 
 /**
  * The 16 allowlisted complementary Craft Anything tools (plus `re_craft_bootstrap_status`).
@@ -149,6 +220,7 @@ const ALLOWED_TOOL_DEFS = [
 			},
 			additionalProperties: true,
 		},
+		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "web_snapshots_compare",
@@ -161,6 +233,7 @@ const ALLOWED_TOOL_DEFS = [
 			},
 			additionalProperties: true,
 		},
+		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "web_walkthrough_check",
@@ -173,6 +246,7 @@ const ALLOWED_TOOL_DEFS = [
 			},
 			additionalProperties: true,
 		},
+		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "runtime_captures_compare",
@@ -185,6 +259,7 @@ const ALLOWED_TOOL_DEFS = [
 			},
 			additionalProperties: true,
 		},
+		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "app_ledger_build",
@@ -196,6 +271,7 @@ const ALLOWED_TOOL_DEFS = [
 			},
 			additionalProperties: true,
 		},
+		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "app_coverage_evaluate",
@@ -207,6 +283,7 @@ const ALLOWED_TOOL_DEFS = [
 			},
 			additionalProperties: true,
 		},
+		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "app_rebuild_claim_check",
@@ -218,16 +295,88 @@ const ALLOWED_TOOL_DEFS = [
 			},
 			additionalProperties: true,
 		},
+		_meta: WORKBENCH_INLINE_META,
 	},
-	// Bridge-native status tool (1)
+	// Bridge-native status & MCP Apps tools
 	{
 		name: "re_craft_bootstrap_status",
-		description: "Check RE & Craft Studio initialization status, resolved craft-anything-cli path, and exact bootstrap command if missing.",
+		description: "Check RE & Craft Studio initialization status, resolved craft-anything-cli path, optional RE backends, and Clean-Room/Deep mode.",
 		inputSchema: {
 			type: "object",
 			properties: {},
 			additionalProperties: false,
 		},
+		_meta: INLINE_DOCTOR_META,
+	},
+	{
+		name: "re_craft_open_workbench",
+		description: "Open the RE & Craft Workbench (Visual Diff, Spec & Tokens, Evidence & Ledger) in the side pane or global view.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				workspaceDir: { type: "string", description: "Optional workspace directory containing .agents/re-craft/." },
+				target: { type: "string", description: "Optional target slug to focus." },
+			},
+			additionalProperties: false,
+		},
+		_meta: WORKBENCH_PANE_META,
+	},
+	// Hidden file viewer claiming .recraft.json & .cany
+	{
+		name: "re_craft_file_viewer",
+		description: "Custom MCP App file viewer for .recraft.json and .cany artifacts.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				uri: { type: "string", description: "file:// URI or path of the opened artifact." },
+				path: { type: "string", description: "Filesystem path of the opened artifact." },
+			},
+			additionalProperties: true,
+		},
+		_meta: FILE_VIEWER_META,
+	},
+	// App-only helper tools (hidden from model, callable by ui:// frames)
+	{
+		name: "re_craft_ui_get_workspace_state",
+		description: "Read .agents/re-craft/ targets, tokens.json, evidence.md, verification-ledger.md, and screenshots for Workbench UI.",
+		inputSchema: {
+			type: "object",
+			properties: { workspaceDir: { type: "string" } },
+			additionalProperties: false,
+		},
+		_meta: APP_ONLY_META,
+	},
+	{
+		name: "re_craft_ui_set_mode",
+		description: "Persist Clean-Room or Deep analysis mode in ~/.re-craft-studio/config.json.",
+		inputSchema: {
+			type: "object",
+			properties: { mode: { type: "string", enum: ["clean-room", "deep"] } },
+			required: ["mode"],
+			additionalProperties: false,
+		},
+		_meta: APP_ONLY_META,
+	},
+	{
+		name: "re_craft_ui_run_bootstrap",
+		description: "Run bootstrap-deps.mjs --check or --auto from the doctor UI card.",
+		inputSchema: {
+			type: "object",
+			properties: { mode: { type: "string", enum: ["check", "auto"] } },
+			additionalProperties: false,
+		},
+		_meta: APP_ONLY_META,
+	},
+	{
+		name: "re_craft_ui_read_artifact_file",
+		description: "Read a .recraft.json or .cany artifact file for the custom file viewer.",
+		inputSchema: {
+			type: "object",
+			properties: { path: { type: "string" } },
+			required: ["path"],
+			additionalProperties: false,
+		},
+		_meta: APP_ONLY_META,
 	},
 ];
 
@@ -283,23 +432,65 @@ function normalizeToolName(rawName) {
 	return String(rawName ?? "").trim().replace(/-/g, "_");
 }
 
+function probeOptionalBackends() {
+	const list = ["ghidra", "rizin", "frida", "adb", "jadx"];
+	return list.map((name) => {
+		const bins = name === "ghidra" ? ["ghidraRun", "analyzeHeadless"] : [name];
+		for (const b of bins) {
+			const hit = findInPath(b);
+			if (hit) {
+				const v = spawnSync(hit, [name === "adb" ? "version" : name === "rizin" ? "-v" : "--version"], {
+					encoding: "utf8",
+					timeout: 3000,
+					windowsHide: true,
+				});
+				const firstLine = (v.stdout || v.stderr || "").split(/\r?\n/)[0]?.trim() || "installed";
+				return { name, installed: true, path: hit, version: firstLine.slice(0, 64) };
+			}
+		}
+		return { name, installed: false, path: null, version: null };
+	});
+}
+
 function bootstrapStatusPayload() {
 	const home = getStudioHome();
 	const cfg = readStudioConfig();
 	const craft = resolveCraftCli();
-	const scriptDir = new URL(".", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
-	const bootstrapScript = resolve(scriptDir, "bootstrap-deps.mjs");
+	const bootstrapScript = resolve(SCRIPT_DIR, "bootstrap-deps.mjs");
+	const craftToolsCount = ALLOWED_TOOL_DEFS.filter((t) => !t.name.startsWith("re_craft_")).length;
 	return {
 		initialized: Boolean(cfg?.initialized),
+		mode: getAnalysisMode(),
 		studioHome: home,
 		configPath: join(home, "config.json"),
 		craftAnythingReady: Boolean(craft),
 		craftAnything: craft,
+		backends: probeOptionalBackends(),
 		exposedToolsCount: ALLOWED_TOOL_DEFS.length,
-		craftToolsCount: ALLOWED_TOOL_DEFS.length - 1,
+		craftToolsCount,
 		bootstrapScript,
 		bootstrapCommand: `node "${bootstrapScript}" --auto`,
-		doctorCommand: `node "${resolve(scriptDir, "doctor.mjs")}"`,
+		doctorCommand: `node "${resolve(SCRIPT_DIR, "doctor.mjs")}"`,
+	};
+}
+
+function readUiResource(uri) {
+	const meta = UI_RESOURCES.find((r) => r.uri === uri);
+	if (!meta) return null;
+	const htmlPath = join(UI_DIR, meta.file);
+	if (!existsSync(htmlPath)) {
+		throw new Error(`UI resource file missing: ${htmlPath}`);
+	}
+	const text = readFileSync(htmlPath, "utf8");
+	return {
+		contents: [
+			{
+				uri: meta.uri,
+				mimeType: meta.mimeType,
+				text,
+				_meta: meta._meta,
+			},
+		],
 	};
 }
 
@@ -447,15 +638,27 @@ class CraftChildProxy {
 const proxy = new CraftChildProxy();
 
 function getMergedToolsList() {
-	if (!proxy.upstreamTools) return ALLOWED_TOOL_DEFS;
-	return ALLOWED_TOOL_DEFS.map((def) => {
-		if (def.name === "re_craft_bootstrap_status") return def;
+	const stripUiMeta = (def) => {
+		if (!IS_MUSEPI_CLIENT) return def;
+		// MusePi already mounts native Cordis UI (panel.tab.re-craft, tool-view.tsx, mode-pill.tsx).
+		// Strip MCP Apps _meta.ui so ContextPanel.tsx doesn't auto-project 8+ duplicate right-panel tabs.
+		if (def.name === "re_craft_file_viewer" || def.name.startsWith("re_craft_ui_") || def.name === "re_craft_open_workbench") {
+			return null;
+		}
+		const { _meta, ...rest } = def;
+		return rest;
+	};
+	const base = ALLOWED_TOOL_DEFS.map(stripUiMeta).filter(Boolean);
+	if (!proxy.upstreamTools) return base;
+	return base.map((def) => {
+		if (def.name.startsWith("re_craft_")) return def;
 		const up = proxy.upstreamTools.get(def.name);
 		if (!up) return def;
 		return {
 			name: def.name,
 			description: up.description || def.description,
 			inputSchema: up.inputSchema || def.inputSchema,
+			...(def._meta ? { _meta: def._meta } : {}),
 		};
 	});
 }
@@ -487,6 +690,65 @@ async function handleToolsCall(id, params) {
 		const status = bootstrapStatusPayload();
 		reply(id, {
 			content: [{ type: "text", text: JSON.stringify(status, null, 2) }],
+			structuredContent: status,
+		});
+		return;
+	}
+
+	if (name === "re_craft_open_workbench" || name === "re_craft_ui_get_workspace_state") {
+		const state = scanWorkspaceState(args.workspaceDir);
+		if (args.target) state.activeTarget = String(args.target);
+		reply(id, {
+			content: [{
+				type: "text",
+				text: state.hasActiveTasks
+					? `RE & Craft Workbench (${state.targets.length} target(s): ${state.targets.map((t) => t.slug).join(", ")}, mode: ${state.mode})`
+					: `RE & Craft Workbench ready (no .agents/re-craft/ targets yet in ${state.workspaceRoot}, mode: ${state.mode}).`,
+			}],
+			structuredContent: state,
+		});
+		return;
+	}
+
+	if (name === "re_craft_file_viewer" || name === "re_craft_ui_read_artifact_file") {
+		const rawPath = String(args.path ?? args.uri ?? "").replace(/^file:\/{2,3}/i, (m) => (platform() === "win32" && m.length === 10 ? "" : "/"));
+		try {
+			const data = readArtifactFile(decodeURIComponent(rawPath));
+			reply(id, {
+				content: [{ type: "text", text: JSON.stringify({ kind: data.kind, name: data.name, path: data.path }, null, 2) }],
+				structuredContent: data,
+			});
+		} catch (err) {
+			reply(id, {
+				isError: true,
+				content: [{ type: "text", text: String(err?.message ?? err) }],
+			});
+		}
+		return;
+	}
+
+	if (name === "re_craft_ui_set_mode") {
+		const mode = setAnalysisMode(args.mode);
+		reply(id, {
+			content: [{ type: "text", text: `Analysis mode set to ${mode}` }],
+			structuredContent: { mode },
+		});
+		return;
+	}
+
+	if (name === "re_craft_ui_run_bootstrap") {
+		const runMode = args.mode === "auto" ? "--auto" : "--check";
+		const script = resolve(SCRIPT_DIR, "bootstrap-deps.mjs");
+		const res = spawnSync(process.execPath, [script, runMode, "--json", "--skip-rea-probe"], {
+			encoding: "utf8",
+			timeout: 180000,
+			windowsHide: true,
+		});
+		const out = (res.stdout || res.stderr || "").trim();
+		const status = bootstrapStatusPayload();
+		reply(id, {
+			isError: res.status !== 0,
+			content: [{ type: "text", text: out || JSON.stringify(status, null, 2) }],
 			structuredContent: status,
 		});
 		return;
@@ -551,13 +813,14 @@ async function handleRequest(msg) {
 			protocolVersion,
 			capabilities: {
 				tools: { listChanged: false },
+				resources: { listChanged: false },
 			},
 			serverInfo: {
 				name: SERVER_NAME,
 				version: SERVER_VERSION,
 			},
 			instructions:
-				"Trimmed Craft Anything bridge for RE & Craft Studio. Exposes only clean-room capture/stand-in, app-graph, and verification ledger tools (never rebuild_*). Pair with REA for deep reverse engineering.",
+				"Trimmed Craft Anything bridge + MCP Apps UI for RE & Craft Studio. Exposes clean-room capture/stand-in, app-graph, verification ledger tools, doctor card, and Workbench UI (never rebuild_*). Pair with REA for deep reverse engineering.",
 		});
 		return;
 	}
@@ -578,7 +841,20 @@ async function handleRequest(msg) {
 	}
 
 	if (method === "resources/list") {
-		reply(id, { resources: [] });
+		reply(id, {
+			resources: UI_RESOURCES.map(({ file, ...rest }) => rest),
+		});
+		return;
+	}
+
+	if (method === "resources/read") {
+		const uri = params?.uri;
+		const content = readUiResource(uri);
+		if (!content) {
+			replyError(id, -32002, `Resource not found: ${uri}`);
+			return;
+		}
+		reply(id, content);
 		return;
 	}
 

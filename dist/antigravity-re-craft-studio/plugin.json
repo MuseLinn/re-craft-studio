@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "re-craft-studio",
   "displayName": "RE & Craft Studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "全栈逆向取证与高保真参考复现工作台：协同 REA 深度逆向引擎与 Craft Anything 净室采集对比能力，内置零依赖首次自动安装校验，覆盖取证建档、设计 Token 提取、净室重构与三轨验收闭环。",
   "logo": "assets/logo.svg",
   "author": {

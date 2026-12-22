@@ -45,17 +45,17 @@ function countFiles(dir) {
 	return count;
 }
 
-function syncCoreInto(pkgDir, label) {
-	const sharedDirs = ["assets", "scripts", "skills"];
+function syncCoreInto(pkgDir, label, includeHtmlUi = false) {
+	const sharedDirs = includeHtmlUi ? ["assets", "scripts", "skills", "ui"] : ["assets", "scripts", "skills"];
 	for (const sub of sharedDirs) {
 		replaceDir(join(CORE_DIR, sub), join(pkgDir, sub));
 	}
-	process.stdout.write(`[SYNC] core/{assets,scripts,skills} -> ${label}\n`);
+	process.stdout.write(`[SYNC] core/{${sharedDirs.join(",")}} -> ${label}\n`);
 }
 
 function main() {
-	syncCoreInto(AGY_PKG, "packages/antigravity");
-	syncCoreInto(MUSEPI_PKG, "packages/musepi");
+	syncCoreInto(AGY_PKG, "packages/antigravity", true);
+	syncCoreInto(MUSEPI_PKG, "packages/musepi", false);
 
 	replaceDir(AGY_PKG, DIST_AGY);
 	replaceDir(MUSEPI_PKG, DIST_MUSEPI);

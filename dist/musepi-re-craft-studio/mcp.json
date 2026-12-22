@@ -9,7 +9,7 @@
     "craft": {
       "type": "stdio",
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/scripts/craft-bridge-mcp.mjs"]
+      "args": ["${PLUGIN_ROOT}/scripts/craft-bridge-mcp.mjs", "--client=musepi"]
     }
   }
 }

@@ -2,22 +2,26 @@
  * RE & Craft Studio — MusePi Native Track A (Cordis) Plugin Entry
  *
  * Strictly adheres to MusePi Track A conformance:
- * - Named exports only (`name`, `inject`, `apply`) — NO `export default`.
- * - Registers through Cordis services (`ctx.settings`, `ctx.tools`, `ctx.commands`, `ctx.systemPrompt`).
- * - Never touches Track B `compat` seam, `ctx.state`, or flat `pi.register*` aliases.
+ * - Named exports only (name, inject, apply) — NO default export.
+ * - Registers through Cordis services (settings, tools, commands, systemPrompt, slots, rpc).
+ * - Never touches Track B compat seam, legacy state bags, or flat register aliases.
  * - Zero third-party runtime dependencies: Node/Bun built-ins only.
  */
 
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import {
+	type AnalysisDepth,
+	BOOTSTRAP_SCRIPT,
+	DOCTOR_SCRIPT,
+	formatPromptSection,
+	loadWorkspaceState,
+	persistAnalysisMode,
+	readBootstrapState,
+	runNodeScript,
+	safeParseJson,
+} from "./runtime-service";
 
 export const name = "musepi-re-craft-studio";
-export const inject = ["tools", "commands", "systemPrompt", "settings"] as const;
-
-type AnalysisDepth = "auto-tiered" | "clean-room-only" | "deep-first";
+export const inject = ["tools", "commands", "systemPrompt", "settings", "slots", "rpc"] as const;
 
 interface ReCraftConfig {
 	defaultDepth?: AnalysisDepth;
@@ -63,12 +67,17 @@ interface CommandContext {
 	};
 }
 
+interface RpcContext {
+	cwd?: string;
+}
+
 interface PluginAPI {
 	settings: {
 		register: (setting: SettingDescriptor) => void;
 	};
 	tools: {
 		register: (tool: ToolDefinition) => void;
+		registerView: (tool: string, options: { moduleUrl: string; label?: string }) => void;
 	};
 	commands: {
 		register: (
@@ -82,94 +91,27 @@ interface PluginAPI {
 	systemPrompt: {
 		section: (section: { name: string; order: number; text: string | (() => string) }) => void;
 	};
-}
-
-const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const DOCTOR_SCRIPT = join(PLUGIN_ROOT, "scripts", "doctor.mjs");
-const BOOTSTRAP_SCRIPT = join(PLUGIN_ROOT, "scripts", "bootstrap-deps.mjs");
-
-function getStudioHome(): string {
-	return process.env.RE_CRAFT_HOME ? resolve(process.env.RE_CRAFT_HOME) : join(homedir(), ".re-craft-studio");
-}
-
-function readBootstrapState(): { initialized: boolean; craftAnythingCliPath?: string } {
-	const cfgPath = join(getStudioHome(), "config.json");
-	if (!existsSync(cfgPath)) return { initialized: false };
-	try {
-		const parsed = JSON.parse(readFileSync(cfgPath, "utf8")) as {
-			initialized?: boolean;
-			craftAnythingCliPath?: string;
-		};
-		return {
-			initialized: Boolean(parsed.initialized),
-			craftAnythingCliPath: parsed.craftAnythingCliPath,
-		};
-	} catch {
-		return { initialized: false };
-	}
-}
-
-function runNodeScript(
-	scriptPath: string,
-	args: string[],
-	extraEnv?: Record<string, string>,
-	timeoutMs = 180000,
-): { ok: boolean; status: number; stdout: string; stderr: string } {
-	if (!existsSync(scriptPath)) {
-		return {
-			ok: false,
-			status: 1,
-			stdout: "",
-			stderr: `Missing bundled script: ${scriptPath}`,
-		};
-	}
-	const res = spawnSync("node", [scriptPath, ...args], {
-		encoding: "utf8",
-		timeout: timeoutMs,
-		cwd: PLUGIN_ROOT,
-		env: { ...process.env, ...extraEnv },
-		windowsHide: true,
-	});
-	return {
-		ok: res.status === 0,
-		status: res.status ?? -1,
-		stdout: (res.stdout ?? "").trim(),
-		stderr: (res.stderr ?? "").trim(),
+	slots: {
+		register: (component: {
+			slot: string;
+			moduleUrl: string;
+			label?: string;
+			order?: number;
+			availability?: "always" | "on-demand";
+		}) => void;
 	};
-}
-
-function safeParseJson(text: string): Record<string, unknown> {
-	try {
-		const parsed: unknown = JSON.parse(text);
-		return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : { raw: text };
-	} catch {
-		return { raw: text };
-	}
-}
-
-function formatPromptSection(depth: AnalysisDepth, autoBootstrap: boolean): string {
-	const state = readBootstrapState();
-	const bootstrapNote = state.initialized
-		? `Persistent environment config detected at ${join(getStudioHome(), "config.json")}.`
-		: `First-run notice: ${join(getStudioHome(), "config.json")} is NOT initialized yet. Before running reverse-engineering or capture tasks, inform the user in ONE sentence what is missing, ask confirmation, and invoke \`re_craft_setup\` (mode: "auto") to download the SHA-256 verified prebuilt craft-anything-cli binary (no Rust required), then resume the user's task seamlessly.`;
-
-	return [
-		"## RE & Craft Studio Operating Contract",
-		bootstrapNote,
-		`- Default analysis depth policy: \`${depth}\` (auto-bootstrap prompt: \`${autoBootstrap ? "on" : "off"}\`).`,
-		"- Sole Builder rule: The active MusePi session is the ONLY builder. NEVER call Craft Anything `rebuild_start` / `rebuild_*` commands or delegate coding to an external agent.",
-		"- Dual-engine split: Use **REA** (`rea`) for deep static/dynamic reverse engineering (native PE/ELF/Mach-O, Electron/ASAR, Wakaru JS, .NET, Android/JVM, Frida). Use **Craft Bridge** (`craft`) only for clean-room capture/stand-in (`web_site_capture`, `web_page_states_capture`, `web_standin_*`, `native_window_capture`), app graphs (`harmony`/`android`/`apple`), and verification (`web_pixels_compare`, `web_snapshots_compare`, `web_walkthrough_check`, `runtime_captures_compare`, `app_ledger_build`, `app_coverage_evaluate`, `app_rebuild_claim_check`).",
-		"- Target-aware tiering: Default to Clean-Room 3-viewport & token extraction for Web/UI/motion (escalate to REA Deep only for opaque shaders/physics/protocols). Use REA Deep for native binaries, protocols, mobile packages, and Electron internals, then rebuild cleanly in the workspace's native stack.",
-		"- Isolation & evidence: Store all evidence specs (`evidence.md`), specs (`spec.md`, `tokens.json`), captures, and ledgers (`verification-ledger.md`) strictly under `.agents/re-craft/<target-slug>/`. Never dump raw disassembly into `src/`. Tag every claim as Observed (anchored), Derived, or Inferred. Replace copyrighted branding/copy/media with clean-room substitutions.",
-	].join("\n");
+	rpc: {
+		register: (method: string, handler: (value: unknown, rpcCtx: RpcContext) => unknown | Promise<unknown>) => void;
+	};
 }
 
 export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 	const defaultDepth: AnalysisDepth = config.defaultDepth ?? "auto-tiered";
 	const defaultCliPath = config.craftAnythingCliPath ?? "";
 	const defaultAutoBootstrap = config.autoBootstrapOnFirstUse !== false;
+	const cliEnv = (): Record<string, string> => (defaultCliPath ? { CRAFT_ANYTHING_CLI: defaultCliPath } : {});
 
-	// 1. Register plugin settings in MusePi Settings UI
+	// 1. Register plugin settings
 	ctx.settings.register({
 		key: "reCraftStudio.defaultDepth",
 		type: "enum",
@@ -207,7 +149,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 			tab: "plugins",
 			group: "RE & Craft Studio",
 			label: "Custom craft-anything-cli Path",
-			description: "Optional override path to craft-anything-cli(.exe). Leave empty to auto-resolve from ~/.re-craft-studio/bin/ or PATH.",
+			description: "Optional override path to craft-anything-cli executable. Leave empty to auto-resolve.",
 		},
 	});
 
@@ -219,18 +161,44 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 			tab: "plugins",
 			group: "RE & Craft Studio",
 			label: "Prompt Auto-Bootstrap on First Use",
-			description: "Automatically detect missing core dependencies on first reverse-engineering request and offer one-click SHA-256 verified setup.",
+			description: "Detect missing core dependencies on first request and offer one-click SHA-256 verified setup.",
 		},
 	});
 
-	const cliEnv = (): Record<string, string> =>
-		defaultCliPath ? { CRAFT_ANYTHING_CLI: defaultCliPath } : {};
+	// 2. Register plugin-scoped RPC methods for right panel & composer pill
+	ctx.rpc.register("status", async (_value, rpcCtx) => {
+		const doc = runNodeScript(DOCTOR_SCRIPT, ["--json"], cliEnv(), 20000);
+		const ws = await loadWorkspaceState(rpcCtx?.cwd);
+		return {
+			doctor: safeParseJson(doc.stdout),
+			workspace: ws,
+			bootstrap: readBootstrapState(),
+		};
+	});
 
-	// 2. Register native host tools: re_craft_doctor & re_craft_setup
+	ctx.rpc.register("workspace", async (_value, rpcCtx) => loadWorkspaceState(rpcCtx?.cwd));
+
+	ctx.rpc.register("setMode", async (value) => {
+		const raw = value && typeof value === "object" ? (value as { mode?: unknown }).mode : "clean-room";
+		const mode = persistAnalysisMode(String(raw ?? "clean-room"));
+		return { mode };
+	});
+
+	ctx.rpc.register("bootstrap", async (value) => {
+		const mode = value && typeof value === "object" && (value as { mode?: unknown }).mode === "auto" ? "--auto" : "--check";
+		const res = runNodeScript(BOOTSTRAP_SCRIPT, [mode, "--json", "--skip-rea-probe"], cliEnv(), 180000);
+		return {
+			ok: res.ok,
+			status: res.status,
+			result: safeParseJson(res.stdout || res.stderr),
+		};
+	});
+
+	// 3. Register native host tools + inline chat tool cards
 	ctx.tools.register({
 		name: "re_craft_doctor",
 		label: "RE & Craft Doctor",
-		description: "Diagnose readiness of Node/npx, REA, craft-anything-cli, local source checkouts, and optional RE backends (Rizin, Ghidra, Frida, ADB, JADX).",
+		description: "Diagnose readiness of Node/npx, REA, craft-anything-cli, local source checkouts, and optional RE backends.",
 		loadMode: "discoverable",
 		approval: "read",
 		parameters: {
@@ -251,7 +219,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 	ctx.tools.register({
 		name: "re_craft_setup",
 		label: "RE & Craft Setup",
-		description: "Check or automatically install RE & Craft Studio core dependencies (downloads SHA-256 verified prebuilt craft-anything-cli into ~/.re-craft-studio/bin/ with no Rust required, or builds from a local source checkout with preferSource=true). Ask user confirmation before auto/install modes.",
+		description: "Check or automatically install RE & Craft Studio core dependencies (SHA-256 verified prebuilt binary, no Rust required).",
 		loadMode: "discoverable",
 		approval: "exec",
 		parameters: {
@@ -260,25 +228,12 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 				mode: {
 					type: "string",
 					enum: ["check", "auto", "install-optional"],
-					description: "check (read-only), auto (install core craft-anything-cli & write config.json), or install-optional (show/install heavy RE backend).",
+					description: "check (read-only), auto (install craft-anything-cli), or install-optional (heavy RE backend).",
 				},
-				preferSource: {
-					type: "boolean",
-					description: "When mode='auto', prefer compiling from local craft-anything source repo if rustc >= 1.97.",
-				},
-				sourceDir: {
-					type: "string",
-					description: "Optional path to local storytold/craft-anything repository.",
-				},
-				optionalEngine: {
-					type: "string",
-					enum: ["rizin", "ghidra", "frida", "adb", "jadx"],
-					description: "Target optional engine when mode='install-optional'.",
-				},
-				confirmInstall: {
-					type: "boolean",
-					description: "Pass true ONLY after explicit user confirmation to execute package-manager install for optional engines.",
-				},
+				preferSource: { type: "boolean" },
+				sourceDir: { type: "string" },
+				optionalEngine: { type: "string", enum: ["rizin", "ghidra", "frida", "adb", "jadx"] },
+				confirmInstall: { type: "boolean" },
 			},
 			additionalProperties: false,
 		},
@@ -292,13 +247,11 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 					args.push("--source-dir", params.sourceDir.trim());
 				}
 			} else if (mode === "install-optional") {
-				const engine = String(params?.optionalEngine ?? "").trim();
-				args.push("--install-optional", engine);
+				args.push("--install-optional", String(params?.optionalEngine ?? "").trim());
 				if (params?.confirmInstall === true) args.push("--yes");
 			} else {
 				args.push("--check");
 			}
-
 			const timeoutMs = mode === "auto" && params?.preferSource === true ? 900000 : 300000;
 			const res = runNodeScript(BOOTSTRAP_SCRIPT, args, cliEnv(), timeoutMs);
 			const text = res.stdout || res.stderr || "Bootstrap script produced no output.";
@@ -309,30 +262,54 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 		},
 	});
 
-	// 3. Register slash commands: /re-doctor & /re-setup
+	ctx.tools.registerView("re_craft_doctor", {
+		moduleUrl: "./ui/tool-view.tsx",
+		label: "逆向复现体检",
+	});
+
+	ctx.tools.registerView("re_craft_setup", {
+		moduleUrl: "./ui/tool-view.tsx",
+		label: "逆向复现自举",
+	});
+
+	// 4. Register native Cordis UI slots (verified against extension-slots.ts)
+	ctx.slots.register({
+		slot: "panel.tab.re-craft",
+		moduleUrl: "./ui/re-craft-panel.tsx",
+		label: "逆向复现",
+		order: 35,
+		availability: "on-demand",
+	});
+
+	ctx.slots.register({
+		slot: "conversation.input.right",
+		moduleUrl: "./ui/mode-pill.tsx",
+		label: "Clean / Deep 模式",
+		order: 60,
+	});
+
+	// 5. Register slash commands
 	ctx.commands.register("re-doctor", {
 		description: "Diagnose RE & Craft Studio engines (REA, craft-anything-cli, optional RE backends).",
 		handler: async (_args, cmdCtx) => {
 			const res = runNodeScript(DOCTOR_SCRIPT, [], cliEnv(), 30000);
-			const message = res.stdout || res.stderr || "RE & Craft doctor completed with no output.";
-			cmdCtx?.ui?.notify?.(message, res.ok ? "info" : "warning");
+			cmdCtx?.ui?.notify?.(res.stdout || res.stderr || "RE & Craft doctor completed.", res.ok ? "info" : "warning");
 		},
 	});
 
 	ctx.commands.register("re-setup", {
-		description: "Check or auto-bootstrap RE & Craft Studio dependencies. Pass '--auto' to download SHA-256 verified prebuilt CLI.",
+		description: "Check or auto-bootstrap RE & Craft Studio dependencies. Pass '--auto' to install verified prebuilt CLI.",
 		handler: async (rawArgs, cmdCtx) => {
 			const trimmed = (rawArgs ?? "").trim();
 			const argv = trimmed.includes("--auto")
 				? ["--auto", ...(trimmed.includes("--prefer-source") ? ["--prefer-source"] : [])]
 				: ["--check"];
 			const res = runNodeScript(BOOTSTRAP_SCRIPT, argv, cliEnv(), 300000);
-			const message = res.stdout || res.stderr || "RE & Craft setup finished.";
-			cmdCtx?.ui?.notify?.(message, res.ok ? "info" : "error");
+			cmdCtx?.ui?.notify?.(res.stdout || res.stderr || "RE & Craft setup finished.", res.ok ? "info" : "error");
 		},
 	});
 
-	// 4. Contribute concise operating contract to MusePi system prompt
+	// 6. System prompt contract
 	ctx.systemPrompt.section({
 		name: "re-craft-studio-contract",
 		order: 85,
