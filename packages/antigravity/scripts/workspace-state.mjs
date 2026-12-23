@@ -122,6 +122,23 @@ function parseEvidenceMarkdown(md) {
 	return rows.slice(0, 40);
 }
 
+function toFiniteNumber(val) {
+	if (typeof val === "number" && Number.isFinite(val)) return val;
+	if (typeof val === "string") {
+		const n = Number(val.replace(/%$/, "").trim());
+		if (Number.isFinite(n)) return n;
+	}
+	return null;
+}
+
+function inferViewportFromText(text) {
+	const s = String(text ?? "");
+	if (/390|mobile|phone/i.test(s)) return "mobile";
+	if (/1024|768|tablet|ipad/i.test(s)) return "tablet";
+	if (/1440|desktop/i.test(s)) return "desktop";
+	return null;
+}
+
 function parseVerificationLedger(md) {
 	const tracks = {
 		visual: { label: "Track A · 视觉与结构", status: "pending", items: [] },
@@ -151,12 +168,22 @@ function parseVerificationLedger(md) {
 			const statusCell = cells[cells.length - 1] ?? "";
 			const passed = /pass|ok|✔|✅/i.test(statusCell);
 			const failed = /fail|block|✗|❌/i.test(statusCell);
-			tracks[section].items.push({
+			const item = {
 				name: cells[0],
 				metric: cells[1] ?? "",
 				detail: cells[2] ?? "",
 				status: passed ? "pass" : failed ? "fail" : "warn",
-			});
+			};
+			if (section === "visual") {
+				const combined = `${item.metric} ${item.detail}`;
+				const pxMatch = /(\d+(?:\.\d+)?)\s*px/i.exec(combined);
+				const ssimMatch = /(?:ssim\s*[:=]?\s*)?(0\.\d{2,}|1\.0+)/i.exec(combined);
+				const pctMatch = /(\d+(?:\.\d+)?)\s*%/i.exec(combined);
+				item.layoutDriftPx = pxMatch ? Number(pxMatch[1]) : null;
+				item.ssim = ssimMatch ? Number(ssimMatch[1]) : null;
+				item.diffPct = pctMatch ? Number(pctMatch[1]) : null;
+			}
+			tracks[section].items.push(item);
 		} else if (section === "defects") {
 			defects.push({
 				id: cells[0],
@@ -178,6 +205,35 @@ function parseVerificationLedger(md) {
 	}
 
 	return { verdict, tracks, defects: defects.slice(0, 30) };
+}
+
+function scanDiffReports(targetDir) {
+	const metrics = {
+		desktop: { layoutDriftPx: null, ssim: null, diffPct: null },
+		tablet: { layoutDriftPx: null, ssim: null, diffPct: null },
+		mobile: { layoutDriftPx: null, ssim: null, diffPct: null },
+	};
+	const diffsDir = join(targetDir, "diffs");
+	if (!existsSync(diffsDir)) return metrics;
+	let entries = [];
+	try {
+		entries = readdirSync(diffsDir).filter((name) => name.toLowerCase().endsWith(".json")).sort();
+	} catch {
+		return metrics;
+	}
+	for (const name of entries) {
+		const data = readJsonSafe(join(diffsDir, name));
+		if (!data || typeof data !== "object") continue;
+		const vp = inferViewportFromText(name) ?? inferViewportFromText(data.viewport) ?? "desktop";
+		const bucket = metrics[vp];
+		const drift = toFiniteNumber(data.maxLayoutDriftPx ?? data.layoutDriftPx ?? data.driftPx);
+		const ssim = toFiniteNumber(data.ssim ?? data.metrics?.ssim);
+		const diffPct = toFiniteNumber(data.mismatchPercentage ?? data.diffPct ?? data.metrics?.mismatchPercentage);
+		if (drift !== null) bucket.layoutDriftPx = drift;
+		if (ssim !== null) bucket.ssim = ssim;
+		if (diffPct !== null) bucket.diffPct = diffPct;
+	}
+	return metrics;
 }
 
 function findCaptures(targetDir) {
@@ -232,6 +288,15 @@ function scanTargetDir(slug, targetDir) {
 	const ledger = parseVerificationLedger(ledgerMd);
 	const evidenceRows = parseEvidenceMarkdown(evidenceMd);
 	const captures = findCaptures(targetDir);
+	const metrics = scanDiffReports(targetDir);
+	for (const item of ledger.tracks.visual.items) {
+		const vp = inferViewportFromText(item.name);
+		if (!vp) continue;
+		const bucket = metrics[vp];
+		if (bucket.layoutDriftPx === null && item.layoutDriftPx !== null) bucket.layoutDriftPx = item.layoutDriftPx;
+		if (bucket.ssim === null && item.ssim !== null) bucket.ssim = item.ssim;
+		if (bucket.diffPct === null && item.diffPct !== null) bucket.diffPct = item.diffPct;
+	}
 
 	const stages = {
 		study: hasEvidence ? "done" : "pending",
@@ -251,6 +316,7 @@ function scanTargetDir(slug, targetDir) {
 		tokens,
 		evidenceRows,
 		ledger,
+		metrics,
 		captures,
 		specPreview: specMd ? specMd.slice(0, 1200) : null,
 	};

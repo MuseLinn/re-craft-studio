@@ -11,14 +11,65 @@
     --surface-2: var(--color-background-tertiary, #182235);
     --fg: var(--color-text-primary, #e6edf7);
     --fg-muted: var(--color-text-secondary, #94a3b8);
-    --border: var(--color-border-primary, rgba(148, 163, 184, 0.18));
-    --accent: #3b82f6;
+    --border: var(--color-border-primary, rgba(148, 163, 184, 0.2));
+    --accent: var(--color-accent-primary, #2563eb);
     --cyan: #38bdf8;
     --ok: #22c55e;
+    --ok-fg: #86efac;
     --warn: #f59e0b;
+    --warn-fg: #fcd34d;
     --err: #ef4444;
+    --err-fg: #fca5a5;
+    --info: #38bdf8;
+    --info-fg: #bae6fd;
     --font-sans: var(--font-sans, "Inter", system-ui, -apple-system, sans-serif);
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-mono: var(--font-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace);
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: var(--color-background-primary, #f8fafc);
+      --surface: var(--color-background-secondary, #ffffff);
+      --surface-2: var(--color-background-tertiary, #f1f5f9);
+      --fg: var(--color-text-primary, #0f172a);
+      --fg-muted: var(--color-text-secondary, #475569);
+      --border: var(--color-border-primary, rgba(15, 23, 42, 0.14));
+      --accent: var(--color-accent-primary, #2563eb);
+      --cyan: #0284c7;
+      --ok: #16a34a;
+      --ok-fg: #15803d;
+      --warn: #d97706;
+      --warn-fg: #b45309;
+      --err: #dc2626;
+      --err-fg: #b91c1c;
+      --info: #0284c7;
+      --info-fg: #0369a1;
+      color-scheme: light;
+    }
+  }
+  :root[data-theme="light"] {
+    --cyan: #0284c7;
+    --ok: #16a34a;
+    --ok-fg: #15803d;
+    --warn: #d97706;
+    --warn-fg: #b45309;
+    --err: #dc2626;
+    --err-fg: #b91c1c;
+    --info: #0284c7;
+    --info-fg: #0369a1;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --cyan: #38bdf8;
+    --ok: #22c55e;
+    --ok-fg: #86efac;
+    --warn: #f59e0b;
+    --warn-fg: #fcd34d;
+    --err: #ef4444;
+    --err-fg: #fca5a5;
+    --info: #38bdf8;
+    --info-fg: #bae6fd;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -30,11 +81,10 @@
     line-height: 1.45;
   }
   .card {
-    background: linear-gradient(180deg, #101726 0%, #0b0f17 100%);
+    background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 14px;
     padding: 14px 16px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
   .head {
     display: flex; align-items: center; justify-content: space-between;
@@ -50,7 +100,7 @@
   .sub { font-size: 11px; color: var(--fg-muted); font-family: var(--font-mono); }
   .mode-switch {
     display: inline-flex; padding: 2px; border-radius: 999px;
-    background: rgba(15, 23, 42, 0.85);
+    background: var(--surface-2);
     border: 1px solid var(--border);
   }
   .mode-btn {
@@ -77,9 +127,9 @@
     font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
     font-family: var(--font-mono);
   }
-  .b-ok { background: rgba(34, 197, 94, 0.14); color: #86efac; }
-  .b-miss { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
-  .b-opt { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
+  .b-ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok-fg); }
+  .b-miss { background: color-mix(in srgb, var(--err) 14%, transparent); color: var(--err-fg); }
+  .b-opt { background: color-mix(in srgb, var(--fg-muted) 14%, transparent); color: var(--fg-muted); }
   .tile-meta { font-size: 10.5px; color: var(--fg-muted); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .foot {
     display: flex; align-items: center; justify-content: space-between;
@@ -102,8 +152,8 @@
   .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
   .toast {
     margin-top: 8px; font-size: 11.5px; padding: 6px 10px; border-radius: 8px;
-    background: rgba(56, 189, 248, 0.12); color: #bae6fd;
-    border: 1px solid rgba(56, 189, 248, 0.25); display: none;
+    background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info-fg);
+    border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); display: none;
   }
   .toast.show { display: block; }
 </style>
@@ -158,10 +208,33 @@
   function notify(method, params) {
     post({ jsonrpc: "2.0", method, params });
   }
-  function applyVars(vars) {
-    if (!vars || typeof vars !== "object") return;
-    for (const [k, v] of Object.entries(vars)) {
-      if (typeof v === "string") document.documentElement.style.setProperty(k, v);
+  function detectThemeKindFromColor(colorStr) {
+    if (!colorStr) return null;
+    const s = colorStr.trim();
+    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+    if (hex) {
+      let h = hex[1];
+      if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+      const lum = 0.299 * parseInt(h.slice(0, 2), 16) + 0.587 * parseInt(h.slice(2, 4), 16) + 0.114 * parseInt(h.slice(4, 6), 16);
+      return lum > 140 ? "light" : "dark";
+    }
+    const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+    if (rgb) {
+      return (0.299 * Number(rgb[1]) + 0.587 * Number(rgb[2]) + 0.114 * Number(rgb[3])) > 140 ? "light" : "dark";
+    }
+    return null;
+  }
+  function applyVars(vars, themeHint) {
+    if (vars && typeof vars === "object") {
+      for (const [k, v] of Object.entries(vars)) {
+        if (typeof v === "string") document.documentElement.style.setProperty(k, v);
+      }
+    }
+    if (themeHint === "light" || themeHint === "dark") {
+      document.documentElement.dataset.theme = themeHint;
+    } else if (vars?.["--color-background-primary"]) {
+      const detected = detectThemeKindFromColor(vars["--color-background-primary"]);
+      if (detected) document.documentElement.dataset.theme = detected;
     }
   }
   function reportSize() {
@@ -203,15 +276,28 @@
     ];
 
     const grid = document.getElementById("engineGrid");
-    grid.innerHTML = "";
+    while (grid.firstChild) grid.removeChild(grid.firstChild);
     for (const e of engines) {
       const tile = document.createElement("div");
       tile.className = "tile";
       const cls = e.ok ? "b-ok" : e.opt ? "b-opt" : "b-miss";
       const label = e.ok ? "READY" : e.opt ? "OPT" : "MISSING";
-      tile.innerHTML =
-        `<div class="tile-top"><span class="tile-name">${e.name}</span><span class="badge ${cls}">${label}</span></div>` +
-        `<div class="tile-meta" title="${String(e.meta).replace(/"/g, "&quot;")}">${e.meta}</div>`;
+      const top = document.createElement("div");
+      top.className = "tile-top";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "tile-name";
+      nameSpan.textContent = e.name;
+      const badgeSpan = document.createElement("span");
+      badgeSpan.className = "badge " + cls;
+      badgeSpan.textContent = label;
+      top.appendChild(nameSpan);
+      top.appendChild(badgeSpan);
+      const metaDiv = document.createElement("div");
+      metaDiv.className = "tile-meta";
+      metaDiv.title = String(e.meta);
+      metaDiv.textContent = String(e.meta);
+      tile.appendChild(top);
+      tile.appendChild(metaDiv);
       grid.appendChild(tile);
     }
 
@@ -302,7 +388,7 @@
     if (msg.method === "ui/notifications/tool-result") {
       ingestResult(msg.params);
     } else if (msg.method === "ui/notifications/host-context-changed") {
-      if (msg.params?.styles?.variables) applyVars(msg.params.styles.variables);
+      applyVars(msg.params?.styles?.variables, msg.params?.theme);
     }
   });
 
@@ -310,11 +396,11 @@
   rpc("ui/initialize", {
     protocolVersion: "2026-01-26",
     appCapabilities: {},
-    appInfo: { name: "re-craft-doctor-card", version: "1.0.0" },
+    appInfo: { name: "re-craft-doctor-card", version: "1.2.0" },
   })
     .then((init) => {
       hostCaps = init?.hostCapabilities || {};
-      if (init?.hostContext?.styles?.variables) applyVars(init.hostContext.styles.variables);
+      applyVars(init?.hostContext?.styles?.variables, init?.hostContext?.theme);
       notify("ui/notifications/initialized", {});
       return refresh();
     })

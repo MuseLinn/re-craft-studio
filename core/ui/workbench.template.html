@@ -1,0 +1,1302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>RE &amp; Craft Workbench</title>
+<style>
+  :root {
+    --bg: var(--color-background-primary, #0b0f17);
+    --panel: var(--color-background-secondary, #0f1522);
+    --surface: var(--color-background-tertiary, #141c2e);
+    --surface-2: var(--color-background-secondary, #19243a);
+    --fg: var(--color-text-primary, #e6edf7);
+    --muted: var(--color-text-secondary, #8fa0ba);
+    --border: var(--color-border-primary, rgba(148, 163, 184, 0.2));
+    --cobalt: var(--color-accent-primary, #2563eb);
+    --cyan: #38bdf8;
+    --ring: var(--color-ring-primary, #38bdf8);
+    --ok: #22c55e;
+    --ok-fg: #86efac;
+    --warn: #f59e0b;
+    --warn-fg: #fcd34d;
+    --err: #ef4444;
+    --err-fg: #fca5a5;
+    --info: #38bdf8;
+    --info-fg: #7dd3fc;
+    --stage-bg: var(--color-background-tertiary, #0c1220);
+    --knob-bg: var(--color-background-primary, #0f172a);
+    --font-sans: var(--font-sans, "Inter", system-ui, -apple-system, sans-serif);
+    --font-mono: var(--font-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace);
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: var(--color-background-primary, #f7f8fa);
+      --panel: var(--color-background-secondary, #ffffff);
+      --surface: var(--color-background-tertiary, #f1f5f9);
+      --surface-2: var(--color-background-secondary, #e2e8f0);
+      --fg: var(--color-text-primary, #0f172a);
+      --muted: var(--color-text-secondary, #475569);
+      --border: var(--color-border-primary, rgba(15, 23, 42, 0.14));
+      --cobalt: var(--color-accent-primary, #2563eb);
+      --cyan: #0284c7;
+      --ring: var(--color-ring-primary, #0284c7);
+      --ok: #16a34a;
+      --ok-fg: #15803d;
+      --warn: #d97706;
+      --warn-fg: #b45309;
+      --err: #dc2626;
+      --err-fg: #b91c1c;
+      --info: #0284c7;
+      --info-fg: #0369a1;
+      --stage-bg: var(--color-background-tertiary, #e8edf4);
+      --knob-bg: var(--color-background-primary, #ffffff);
+      color-scheme: light;
+    }
+  }
+  :root[data-theme="light"] {
+    --cyan: #0284c7;
+    --ok: #16a34a;
+    --ok-fg: #15803d;
+    --warn: #d97706;
+    --warn-fg: #b45309;
+    --err: #dc2626;
+    --err-fg: #b91c1c;
+    --info: #0284c7;
+    --info-fg: #0369a1;
+    --stage-bg: var(--color-background-tertiary, #e8edf4);
+    --knob-bg: var(--color-background-primary, #ffffff);
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --cyan: #38bdf8;
+    --ok: #22c55e;
+    --ok-fg: #86efac;
+    --warn: #f59e0b;
+    --warn-fg: #fcd34d;
+    --err: #ef4444;
+    --err-fg: #fca5a5;
+    --info: #38bdf8;
+    --info-fg: #7dd3fc;
+    --stage-bg: var(--color-background-tertiary, #0c1220);
+    --knob-bg: var(--color-background-primary, #0f172a);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--fg);
+    font-family: var(--font-sans); font-size: 13px; line-height: 1.45;
+  }
+  .shell { display: flex; flex-direction: column; height: 100vh; min-height: 520px; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    flex-shrink: 0; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .logo-dot {
+    width: 10px; height: 10px; border-radius: 3px;
+    background: linear-gradient(135deg, var(--cyan), var(--cobalt));
+    box-shadow: 0 0 10px color-mix(in srgb, var(--cyan) 45%, transparent);
+  }
+  .brand-title { font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+  .top-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .select, .btn {
+    border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: border-color 140ms ease, background 140ms ease, opacity 140ms ease;
+    font-family: inherit;
+  }
+  .btn:hover, .select:hover { border-color: color-mix(in srgb, var(--cyan) 60%, var(--border)); }
+  .btn:focus-visible, .select:focus-visible, .tab:focus-visible, .split-handle:focus-visible {
+    outline: 2px solid var(--ring); outline-offset: 2px;
+  }
+  .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--cobalt); border-color: color-mix(in srgb, var(--cyan) 40%, var(--cobalt));
+    color: #fff; font-weight: 600;
+  }
+  .btn-xs { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+  .tabs {
+    display: flex; gap: 4px; padding: 6px 14px 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel); flex-shrink: 0;
+  }
+  .tab {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 8px 12px; font-size: 12.5px; font-weight: 600;
+    border-bottom: 2px solid transparent; cursor: pointer;
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+  .tab.active { color: var(--fg); border-bottom-color: var(--cyan); }
+  .main { flex: 1; overflow-y: auto; padding: 14px; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .seg {
+    display: inline-flex; padding: 2px; border-radius: 9px;
+    background: var(--panel); border: 1px solid var(--border);
+  }
+  .seg button {
+    border: 0; background: transparent; color: var(--muted);
+    font-size: 11.5px; font-weight: 600; padding: 4px 10px;
+    border-radius: 7px; cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .seg button.active { background: var(--cobalt); color: #fff; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .metric {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 7px 11px;
+  }
+  .metric-k { font-size: 10.5px; color: var(--muted); }
+  .metric-v { font-size: 15.5px; font-weight: 700; font-family: var(--font-mono); color: var(--cyan); margin-top: 1px; }
+  .metric-v.muted { color: var(--muted); font-size: 13px; }
+  .demo-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 12px; margin-bottom: 10px; border-radius: 9px;
+    border: 1px solid color-mix(in srgb, var(--warn) 48%, transparent);
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    color: var(--warn-fg); font-size: 12px; font-weight: 600;
+  }
+  .demo-banner.show { display: flex; }
+  .stage-legend-bar {
+    display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center;
+    max-width: 960px; margin: 0 auto 6px; padding: 6px 10px;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--panel); font-size: 11px;
+  }
+  .stage-legend-bar.vp-tablet { max-width: 680px; }
+  .stage-legend-bar.vp-mobile { max-width: 340px; }
+  .legend-slot {
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+    cursor: pointer; background: transparent; border: 0; color: var(--fg); padding: 2px 4px;
+    border-radius: 6px; font-family: inherit; font-size: 11px; text-align: left;
+  }
+  .legend-slot:hover { background: var(--surface); }
+  .legend-slot.right { justify-content: flex-end; text-align: right; }
+  .legend-name { font-weight: 600; white-space: nowrap; }
+  .legend-meta {
+    color: var(--muted); font-family: var(--font-mono); font-size: 10.5px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .legend-center { display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
+  .stage-wrap {
+    position: relative; width: 100%; max-width: 960px; margin: 0 auto;
+    border-radius: 12px; overflow: hidden; border: 1px solid var(--border);
+    background: var(--stage-bg); aspect-ratio: 16 / 10; user-select: none; touch-action: none;
+  }
+  .stage-wrap.vp-tablet { max-width: 680px; aspect-ratio: 4 / 3; }
+  .stage-wrap.vp-mobile { max-width: 340px; aspect-ratio: 9 / 16; }
+  .stage-wrap.drag-over {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cyan) 35%, transparent);
+  }
+  .stage-layer {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    pointer-events: none;
+  }
+  .split-handle {
+    position: absolute; top: 0; bottom: 0; width: 2px; background: var(--cyan);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--cyan) 70%, transparent);
+    cursor: ew-resize; z-index: 5; transform: translateX(-1px);
+  }
+  .split-knob {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--knob-bg); border: 2px solid var(--cyan); color: var(--cyan);
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+  }
+  .empty-stage {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; padding: 20px; text-align: center;
+  }
+  .empty-title { font-size: 14px; font-weight: 600; color: var(--fg); }
+  .empty-sub { font-size: 12px; color: var(--muted); max-width: 440px; }
+  .drop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 520px; }
+  @media (max-width: 460px) { .drop-grid { grid-template-columns: 1fr; } }
+  .drop-slot {
+    border: 1.5px dashed color-mix(in srgb, var(--cyan) 38%, var(--border));
+    background: var(--panel); border-radius: 11px; padding: 18px 12px;
+    cursor: pointer; display: flex; flex-direction: column; gap: 4px; align-items: center;
+    color: var(--fg); font-family: inherit; transition: border-color 140ms ease, background 140ms ease;
+  }
+  .drop-slot:hover { border-color: var(--cyan); background: var(--surface); }
+  .drop-slot strong { font-size: 12.5px; }
+  .drop-slot span { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+  .opacity-bar {
+    display: none; align-items: center; gap: 10px; max-width: 960px; margin: 10px auto 0;
+    padding: 8px 12px; background: var(--panel); border-radius: 10px; border: 1px solid var(--border);
+  }
+  .opacity-bar.show { display: flex; }
+  .opacity-bar input[type="range"] { flex: 1; accent-color: var(--cyan); }
+  .section {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 12px;
+  }
+  .section h3 {
+    margin: 0 0 10px; font-size: 12.5px; font-weight: 600;
+    color: var(--fg); display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+  .swatch {
+    border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+    background: var(--surface); cursor: pointer; text-align: left; padding: 0; color: inherit;
+    transition: transform 120ms ease, border-color 140ms ease;
+  }
+  .swatch:hover { transform: translateY(-1px); border-color: var(--cyan); }
+  .swatch-color { height: 36px; width: 100%; border-bottom: 1px solid var(--border); }
+  .swatch-meta { padding: 5px 7px; }
+  .swatch-name { font-size: 11px; font-weight: 600; }
+  .swatch-hex { font-size: 10px; font-family: var(--font-mono); color: var(--muted); }
+  .type-row {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border);
+  }
+  .type-row:last-child { border-bottom: 0; }
+  .mono { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+  .motion-grid { display: grid; grid-template-columns: 168px 1fr; gap: 12px; align-items: center; }
+  @media (max-width: 520px) { .motion-grid { grid-template-columns: 1fr; } }
+  .curve-canvas {
+    width: 168px; height: 120px; border-radius: 9px;
+    background: var(--stage-bg); border: 1px solid var(--border); display: block;
+  }
+  .motion-track {
+    position: relative; height: 42px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+  }
+  .motion-puck {
+    position: absolute; top: 9px; left: 10px; width: 24px; height: 24px;
+    border-radius: 7px; background: linear-gradient(135deg, var(--cyan), var(--cobalt));
+    box-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 40%, transparent);
+  }
+  .stepper { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .step {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 9px 10px;
+  }
+  .step.done {
+    border-color: color-mix(in srgb, var(--ok) 48%, transparent);
+    background: color-mix(in srgb, var(--ok) 12%, transparent);
+  }
+  .step.active {
+    border-color: color-mix(in srgb, var(--info) 55%, transparent);
+    background: color-mix(in srgb, var(--info) 12%, transparent);
+  }
+  .step-idx { font-size: 10px; font-family: var(--font-mono); color: var(--muted); }
+  .step-name { font-size: 12.5px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10px; font-weight: 600; font-family: var(--font-mono);
+    padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+  }
+  .b-ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok-fg); }
+  .b-warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn-fg); }
+  .b-err { background: color-mix(in srgb, var(--err) 14%, transparent); color: var(--err-fg); }
+  .b-info { background: color-mix(in srgb, var(--info) 14%, transparent); color: var(--info-fg); }
+  .toast {
+    position: fixed; right: 16px; bottom: 16px; z-index: 40;
+    background: var(--panel); color: var(--fg);
+    border: 1px solid color-mix(in srgb, var(--cyan) 50%, var(--border));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    border-radius: 10px; padding: 8px 12px; font-size: 12px; display: none;
+  }
+  .toast.show { display: block; }
+  .check-item {
+    display: flex; align-items: center; gap: 8px; padding: 5px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .check-item:last-child { border-bottom: 0; }
+  .check-item input { accent-color: var(--cyan); }
+  .hidden-input { display: none; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-dot"></span>
+      <div>
+        <div class="brand-title">RE &amp; Craft Workbench</div>
+        <div class="brand-sub" id="wbSub">等待读取工作区状态…</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="badge b-warn" id="engineBadge">检测中</span>
+      <button class="btn btn-xs btn-primary" id="btnBootstrap" type="button" style="display:none">一键自举</button>
+      <select class="select" id="targetSelect" aria-label="选择目标"></select>
+      <button class="btn" id="btnMode" type="button">Clean-Room</button>
+      <button class="btn" id="btnReload" type="button">刷新</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="visual" type="button">Visual Diff · 视觉对比</button>
+    <button class="tab" data-tab="tokens" type="button">Spec &amp; Tokens · 规格变量</button>
+    <button class="tab" data-tab="ledger" type="button">Evidence &amp; Ledger · 证据账本</button>
+  </nav>
+
+  <main class="main">
+    <!-- TAB 1: Visual Diff -->
+    <section class="pane active" id="pane-visual">
+      <div class="toolbar">
+        <div class="seg" id="vpSeg">
+          <button data-vp="desktop" class="active" type="button">桌面 1440</button>
+          <button data-vp="tablet" type="button">平板 1024</button>
+          <button data-vp="mobile" type="button">手机 390</button>
+        </div>
+        <div class="seg" id="diffModeSeg">
+          <button data-dm="split" class="active" type="button">Split Slider</button>
+          <button data-dm="onion" type="button">Onion Skin</button>
+          <button data-dm="pixel" type="button">Pixel Diff</button>
+        </div>
+        <button class="btn btn-primary" id="btnSendFix" type="button">发送未对齐项给 Agent</button>
+      </div>
+
+      <div class="demo-banner" id="demoBanner">
+        <span>DEMO · 校准示例（非实拍结果，已禁用向 Agent 发送）</span>
+        <button class="btn btn-xs" id="btnExitDemo" type="button">退出示例</button>
+      </div>
+
+      <div class="metrics" id="diffMetrics">
+        <div class="metric"><div class="metric-k">SSIM 相似度</div><div class="metric-v muted" id="mSsim">—</div></div>
+        <div class="metric"><div class="metric-k">布局最大漂移</div><div class="metric-v muted" id="mDrift">—</div></div>
+        <div class="metric"><div class="metric-k">像素差异率</div><div class="metric-v muted" id="mDiffPct">—</div></div>
+        <div class="metric"><div class="metric-k">数据源</div><div class="metric-v muted" style="font-size:12px;line-height:22px" id="mSource">待导入</div></div>
+      </div>
+
+      <div class="stage-legend-bar" id="stageLegendBar">
+        <button class="legend-slot" id="legendRef" type="button" title="点击选择原版参考图">
+          <span class="legend-name">Reference 原版</span>
+          <span class="legend-meta" id="legendRefMeta">未加载</span>
+        </button>
+        <div class="legend-center">
+          <span class="badge b-info" id="legendCenterBadge">Split 50%</span>
+          <span class="badge b-warn" id="dimMismatchBadge" style="display:none">尺寸不一致</span>
+          <button class="btn btn-xs" id="btnImportPair" type="button">导入双图</button>
+          <button class="btn btn-xs" id="btnClearLocal" type="button" style="display:none">清除本地图</button>
+        </div>
+        <button class="legend-slot right" id="legendCand" type="button" title="点击选择复现对比图">
+          <span class="legend-meta" id="legendCandMeta">未加载</span>
+          <span class="legend-name">Rebuilt 复现</span>
+        </button>
+      </div>
+
+      <div class="stage-wrap" id="stageWrap">
+        <canvas class="stage-layer" id="refCanvas"></canvas>
+        <canvas class="stage-layer" id="candCanvas"></canvas>
+        <canvas class="stage-layer" id="diffCanvas" style="display:none"></canvas>
+        <div class="split-handle" id="splitHandle" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="对比分割线位置" style="left:50%;display:none">
+          <div class="split-knob">⇆</div>
+        </div>
+        <div class="empty-stage" id="emptyStage">
+          <div class="empty-title">暂无实拍对比图</div>
+          <div class="empty-sub">直接拖入 2 张 PNG/JPG/WebP 截图，或分别点击下方槽位导入原版参考图与复现图；所有指标均由本地像素实时计算。</div>
+          <div class="drop-grid">
+            <button class="drop-slot" id="dropRefBtn" type="button">
+              <strong>1. 原版 Reference</strong>
+              <span id="dropRefHint">点击选择或拖入</span>
+            </button>
+            <button class="drop-slot" id="dropCandBtn" type="button">
+              <strong>2. 复现 Rebuilt</strong>
+              <span id="dropCandHint">点击选择或拖入</span>
+            </button>
+          </div>
+          <button class="btn btn-xs" id="btnLoadDemo" type="button">加载校准示例体验交互 (DEMO)</button>
+        </div>
+      </div>
+
+      <input class="hidden-input" id="inputRef" type="file" accept="image/png,image/jpeg,image/webp"/>
+      <input class="hidden-input" id="inputCand" type="file" accept="image/png,image/jpeg,image/webp"/>
+      <input class="hidden-input" id="inputPair" type="file" accept="image/png,image/jpeg,image/webp" multiple/>
+
+      <div class="opacity-bar" id="onionBar">
+        <span class="mono">洋葱皮透明度</span>
+        <input type="range" id="onionRange" min="0" max="100" value="50"/>
+        <span class="mono" id="onionVal">50%</span>
+      </div>
+    </section>
+
+    <!-- TAB 2: Spec & Tokens -->
+    <section class="pane" id="pane-tokens">
+      <div class="section">
+        <h3>色板 Tokens <span class="mono">点击色块复制色值</span></h3>
+        <div class="swatches" id="swatchGrid"></div>
+      </div>
+      <div class="section">
+        <h3>字体阶梯与材质参数</h3>
+        <div id="typeScale"></div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap" id="materialPills"></div>
+      </div>
+      <div class="section">
+        <h3>弹簧 / 贝塞尔动效实时演示 <span class="mono" id="motionLabel">cubic-bezier(0.16, 1, 0.3, 1)</span></h3>
+        <div class="motion-grid">
+          <canvas class="curve-canvas" id="curveCanvas" width="168" height="120"></canvas>
+          <div>
+            <div class="motion-track"><div class="motion-puck" id="motionPuck"></div></div>
+            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
+              <button class="btn" id="btnReplayMotion" type="button">重播曲线</button>
+              <span class="mono" id="springInfo">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Evidence & Ledger -->
+    <section class="pane" id="pane-ledger">
+      <div class="stepper" id="stepper">
+        <div class="step" data-stage="study"><div class="step-idx">01</div><div class="step-name">Study 取证</div></div>
+        <div class="step" data-stage="spec"><div class="step-idx">02</div><div class="step-name">Spec 规格</div></div>
+        <div class="step" data-stage="build"><div class="step-idx">03</div><div class="step-name">Build 重构</div></div>
+        <div class="step" data-stage="verify"><div class="step-idx">04</div><div class="step-name">Verify 验收</div></div>
+      </div>
+
+      <div class="section">
+        <h3>三轨验收清单 <span class="badge b-info" id="overallVerdict">PENDING</span></h3>
+        <div id="trackChecks"></div>
+      </div>
+
+      <div class="section">
+        <h3>逆向证据锚点摘要</h3>
+        <table>
+          <thead><tr><th>ID</th><th>结论</th><th>类型</th><th>锚点</th><th>置信度</th></tr></thead>
+          <tbody id="evidenceBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* __WORKBENCH_CORE_INJECT__ */
+
+(() => {
+  const {
+    DEFAULT_TOKENS,
+    sanitizeCssColor,
+    computeCanvasComparison,
+    drawCalibrationFrame,
+    extractDesignTokens,
+    evaluateMotionAt,
+    renderMotionCurveCanvas,
+    extractViewportMetricsFromLedger,
+    buildRefinementPrompt,
+  } = WorkbenchCore;
+
+  let nextId = 1;
+  const pending = new Map();
+  let hostCaps = {};
+  let wsState = { mode: "clean-room", targets: [], activeTarget: null };
+  let engineState = { craftAnythingReady: false, initialized: false };
+  let curVp = "desktop";
+  let curDiffMode = "split";
+  let splitPct = 50;
+  let onionOpacity = 0.5;
+  let demoEnabled = false;
+  let dataSourceState = "empty"; // "workspace-capture" | "local-adhoc" | "empty" | "calibration-demo"
+  let localImages = { ref: null, cand: null }; // { name, dataUrl, w, h }
+  let currentMetrics = { ssim: null, diffPct: null, layoutDriftPx: null };
+  let activeMotionSpec = DEFAULT_TOKENS.motion;
+
+  function post(msg) { window.parent.postMessage(msg, "*"); }
+  function rpc(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("timeout")); }, 30000);
+      pending.set(id, { resolve, reject, timer });
+      post({ jsonrpc: "2.0", id, method, params });
+    });
+  }
+  function notify(method, params) { post({ jsonrpc: "2.0", method, params }); }
+  function toast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+  function detectThemeKindFromColor(colorStr) {
+    if (!colorStr) return null;
+    const s = colorStr.trim();
+    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+    if (hex) {
+      let h = hex[1];
+      if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+      const r = parseInt(h.slice(0, 2), 16);
+      const g = parseInt(h.slice(2, 4), 16);
+      const b = parseInt(h.slice(4, 6), 16);
+      return (0.299 * r + 0.587 * g + 0.114 * b) > 140 ? "light" : "dark";
+    }
+    const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+    if (rgb) {
+      const lum = 0.299 * Number(rgb[1]) + 0.587 * Number(rgb[2]) + 0.114 * Number(rgb[3]);
+      return lum > 140 ? "light" : "dark";
+    }
+    return null;
+  }
+  function getThemeKind() {
+    const attr = document.documentElement.dataset.theme;
+    if (attr === "light" || attr === "dark") return attr;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+  function applyHostStyles(vars, themeHint) {
+    if (vars && typeof vars === "object") {
+      for (const [k, v] of Object.entries(vars)) {
+        if (typeof v === "string") document.documentElement.style.setProperty(k, v);
+      }
+    }
+    if (themeHint === "light" || themeHint === "dark") {
+      document.documentElement.dataset.theme = themeHint;
+    } else if (vars?.["--color-background-primary"]) {
+      const detected = detectThemeKindFromColor(vars["--color-background-primary"]);
+      if (detected) document.documentElement.dataset.theme = detected;
+    }
+    if (dataSourceState === "calibration-demo") {
+      renderVisualStage();
+    } else if (dataSourceState === "workspace-capture" || dataSourceState === "local-adhoc") {
+      computeAndPaintDiff();
+    }
+    drawMotionCurve();
+  }
+  function activeTarget() {
+    const sel = document.getElementById("targetSelect").value;
+    return (wsState.targets || []).find((t) => t.slug === sel) || (wsState.targets || [])[0] || null;
+  }
+
+  function clearChildren(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  // Tab switching
+  for (const btn of document.querySelectorAll(".tab")) {
+    btn.addEventListener("click", () => {
+      for (const b of document.querySelectorAll(".tab")) b.classList.toggle("active", b === btn);
+      for (const p of document.querySelectorAll(".pane")) p.classList.toggle("active", p.id === "pane-" + btn.dataset.tab);
+      if (btn.dataset.tab === "tokens") drawMotionCurve();
+    });
+  }
+
+  function loadImageToCanvas(canvas, dataUrl) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        canvas.getContext("2d").drawImage(img, 0, 0);
+        resolve({ ok: true, w: img.naturalWidth, h: img.naturalHeight });
+      };
+      img.onerror = () => resolve({ ok: false, w: 0, h: 0 });
+      img.src = dataUrl;
+    });
+  }
+
+  function updateMetricCards() {
+    const ssimEl = document.getElementById("mSsim");
+    const driftEl = document.getElementById("mDrift");
+    const diffEl = document.getElementById("mDiffPct");
+    const srcEl = document.getElementById("mSource");
+
+    if (currentMetrics.ssim === null) {
+      ssimEl.textContent = "—";
+      ssimEl.classList.add("muted");
+    } else {
+      ssimEl.textContent = currentMetrics.ssim.toFixed(3);
+      ssimEl.classList.remove("muted");
+    }
+
+    if (dataSourceState === "local-adhoc") {
+      driftEl.textContent = "N/A (仅截图)";
+      driftEl.classList.add("muted");
+    } else if (currentMetrics.layoutDriftPx === null) {
+      driftEl.textContent = "—";
+      driftEl.classList.add("muted");
+    } else {
+      driftEl.textContent = currentMetrics.layoutDriftPx + " px";
+      driftEl.classList.remove("muted");
+    }
+
+    if (currentMetrics.diffPct === null) {
+      diffEl.textContent = "—";
+      diffEl.classList.add("muted");
+    } else {
+      diffEl.textContent = currentMetrics.diffPct.toFixed(2) + "%";
+      diffEl.classList.remove("muted");
+    }
+
+    const labelMap = {
+      "workspace-capture": "实拍截图",
+      "local-adhoc": "本地导入双图",
+      "calibration-demo": "DEMO 校准示例",
+      empty: "待导入",
+    };
+    srcEl.textContent = labelMap[dataSourceState] || "待导入";
+    srcEl.classList.toggle("muted", dataSourceState === "empty");
+
+    const demoBanner = document.getElementById("demoBanner");
+    demoBanner.classList.toggle("show", dataSourceState === "calibration-demo");
+    const sendBtn = document.getElementById("btnSendFix");
+    sendBtn.disabled = dataSourceState === "calibration-demo" || dataSourceState === "empty";
+    sendBtn.title = dataSourceState === "calibration-demo"
+      ? "校准示例数据已禁用发送，请导入实拍截图"
+      : dataSourceState === "empty"
+        ? "暂无可对比的实拍数据"
+        : "将当前视口实测差异发送给 Agent 继续精修";
+  }
+
+  function computeAndPaintDiff() {
+    const ref = document.getElementById("refCanvas");
+    const cand = document.getElementById("candCanvas");
+    const out = document.getElementById("diffCanvas");
+    const w = Math.min(ref.width, cand.width);
+    const h = Math.min(ref.height, cand.height);
+    if (!w || !h) return;
+
+    const rImg = ref.getContext("2d").getImageData(0, 0, ref.width, ref.height);
+    const cImg = cand.getContext("2d").getImageData(0, 0, cand.width, cand.height);
+    const cmp = computeCanvasComparison(rImg, cImg, { threshold: 12, themeKind: getThemeKind() });
+
+    out.width = cmp.width;
+    out.height = cmp.height;
+    const oCtx = out.getContext("2d");
+    const oData = oCtx.createImageData(cmp.width, cmp.height);
+    oData.data.set(cmp.diffPixels);
+    oCtx.putImageData(oData, 0, 0);
+
+    const t = activeTarget();
+    const ledgerMetrics = dataSourceState === "workspace-capture"
+      ? extractViewportMetricsFromLedger(t, curVp)
+      : { layoutDriftPx: null, ssim: null, diffPct: null };
+
+    currentMetrics = {
+      ssim: cmp.ssim,
+      diffPct: cmp.diffPct,
+      layoutDriftPx: dataSourceState === "workspace-capture" ? ledgerMetrics.layoutDriftPx : null,
+    };
+    updateMetricCards();
+  }
+
+  function applyDiffDisplay() {
+    const wrap = document.getElementById("stageWrap");
+    const legend = document.getElementById("stageLegendBar");
+    const vpCls = curVp === "tablet" ? " vp-tablet" : curVp === "mobile" ? " vp-mobile" : "";
+    wrap.className = "stage-wrap" + vpCls;
+    legend.className = "stage-legend-bar" + vpCls;
+
+    const ref = document.getElementById("refCanvas");
+    const cand = document.getElementById("candCanvas");
+    const diff = document.getElementById("diffCanvas");
+    const handle = document.getElementById("splitHandle");
+    const onionBar = document.getElementById("onionBar");
+    const emptyStage = document.getElementById("emptyStage");
+    const centerBadge = document.getElementById("legendCenterBadge");
+    const clearBtn = document.getElementById("btnClearLocal");
+
+    const hasFrames = dataSourceState !== "empty";
+    emptyStage.style.display = hasFrames ? "none" : "flex";
+    clearBtn.style.display = dataSourceState === "local-adhoc" ? "inline-flex" : "none";
+
+    if (!hasFrames) {
+      ref.style.display = "none";
+      cand.style.display = "none";
+      diff.style.display = "none";
+      handle.style.display = "none";
+      onionBar.classList.remove("show");
+      centerBadge.textContent = "等待导入";
+      return;
+    }
+
+    ref.style.display = "block";
+    handle.setAttribute("aria-valuenow", String(Math.round(splitPct)));
+
+    if (curDiffMode === "split") {
+      cand.style.display = "block";
+      cand.style.opacity = "1";
+      cand.style.clipPath = `inset(0 0 0 ${splitPct}%)`;
+      diff.style.display = "none";
+      handle.style.display = "block";
+      handle.style.left = splitPct + "%";
+      onionBar.classList.remove("show");
+      centerBadge.textContent = `Split ${Math.round(splitPct)}%`;
+    } else if (curDiffMode === "onion") {
+      cand.style.display = "block";
+      cand.style.clipPath = "none";
+      cand.style.opacity = String(onionOpacity);
+      diff.style.display = "none";
+      handle.style.display = "none";
+      onionBar.classList.add("show");
+      centerBadge.textContent = `Onion ${Math.round(onionOpacity * 100)}%`;
+    } else {
+      cand.style.display = "none";
+      diff.style.display = "block";
+      handle.style.display = "none";
+      onionBar.classList.remove("show");
+      centerBadge.textContent = "Pixel Diff";
+    }
+  }
+
+  function updateLegendInfo(refLabel, refSize, candLabel, candSize) {
+    document.getElementById("legendRefMeta").textContent = refLabel
+      ? (refSize ? `${refLabel} · ${refSize}` : refLabel)
+      : "未加载";
+    document.getElementById("legendCandMeta").textContent = candLabel
+      ? (candSize ? `${candLabel} · ${candSize}` : candLabel)
+      : "未加载";
+    const mismatch = Boolean(refSize && candSize && refSize !== candSize);
+    document.getElementById("dimMismatchBadge").style.display = mismatch ? "inline-flex" : "none";
+  }
+
+  async function renderVisualStage() {
+    const t = activeTarget();
+    const cap = t?.captures?.[curVp] || {};
+    const refC = document.getElementById("refCanvas");
+    const candC = document.getElementById("candCanvas");
+    const themeKind = getThemeKind();
+
+    // Priority 1: Local ad-hoc pair
+    if (localImages.ref && localImages.cand) {
+      const rOk = await loadImageToCanvas(refC, localImages.ref.dataUrl);
+      const cOk = await loadImageToCanvas(candC, localImages.cand.dataUrl);
+      if (rOk.ok && cOk.ok) {
+        dataSourceState = "local-adhoc";
+        updateLegendInfo(localImages.ref.name, `${rOk.w}×${rOk.h}`, localImages.cand.name, `${cOk.w}×${cOk.h}`);
+        computeAndPaintDiff();
+        applyDiffDisplay();
+        return;
+      }
+    }
+
+    // Priority 2: Real workspace capture
+    if (cap.reference?.dataUrl && cap.candidate?.dataUrl) {
+      const rOk = await loadImageToCanvas(refC, cap.reference.dataUrl);
+      const cOk = await loadImageToCanvas(candC, cap.candidate.dataUrl);
+      if (rOk.ok && cOk.ok) {
+        dataSourceState = "workspace-capture";
+        updateLegendInfo(cap.reference.file || "reference.png", `${rOk.w}×${rOk.h}`, cap.candidate.file || "rebuilt.png", `${cOk.w}×${cOk.h}`);
+        computeAndPaintDiff();
+        applyDiffDisplay();
+        return;
+      }
+    }
+
+    // Priority 3: Opt-in calibration demo
+    if (demoEnabled) {
+      dataSourceState = "calibration-demo";
+      drawCalibrationFrame(refC, { viewport: curVp, isCandidate: false, themeKind });
+      drawCalibrationFrame(candC, { viewport: curVp, isCandidate: true, themeKind });
+      updateLegendInfo("calibration-ref", `${refC.width}×${refC.height}`, "calibration-rebuilt", `${candC.width}×${candC.height}`);
+      computeAndPaintDiff();
+      applyDiffDisplay();
+      return;
+    }
+
+    // Priority 4: Honest empty state
+    dataSourceState = "empty";
+    currentMetrics = { ssim: null, diffPct: null, layoutDriftPx: null };
+    document.getElementById("dropRefHint").textContent = localImages.ref ? `已选: ${localImages.ref.name}` : "点击选择或拖入";
+    document.getElementById("dropCandHint").textContent = localImages.cand ? `已选: ${localImages.cand.name}` : "点击选择或拖入";
+    updateLegendInfo(localImages.ref?.name || "", localImages.ref ? `${localImages.ref.w}×${localImages.ref.h}` : "", localImages.cand?.name || "", localImages.cand ? `${localImages.cand.w}×${localImages.cand.h}` : "");
+    updateMetricCards();
+    applyDiffDisplay();
+  }
+
+  function readLocalImageFile(file) {
+    return new Promise((resolve) => {
+      if (!file || !file.type.startsWith("image/")) { resolve(null); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        const img = new Image();
+        img.onload = () => resolve({ name: file.name, dataUrl, w: img.naturalWidth, h: img.naturalHeight });
+        img.onerror = () => resolve(null);
+        img.src = dataUrl;
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function assignLocalImage(slot, file) {
+    const loaded = await readLocalImageFile(file);
+    if (!loaded) { toast("仅支持 PNG / JPG / WebP 图片文件"); return; }
+    localImages[slot] = loaded;
+    demoEnabled = false;
+    toast(`已载入${slot === "ref" ? "原版" : "复现"}图：${loaded.name}`);
+    renderVisualStage();
+  }
+
+  async function assignLocalPair(files) {
+    const imgs = Array.from(files || []).filter((f) => f && f.type.startsWith("image/"));
+    if (imgs.length === 0) { toast("请选择至少 1 张 PNG/JPG/WebP 图片"); return; }
+    if (imgs.length === 1) {
+      await assignLocalImage(!localImages.ref ? "ref" : "cand", imgs[0]);
+      return;
+    }
+    const r = await readLocalImageFile(imgs[0]);
+    const c = await readLocalImageFile(imgs[1]);
+    if (r && c) {
+      localImages = { ref: r, cand: c };
+      demoEnabled = false;
+      toast(`已载入双图：${r.name} vs ${c.name}`);
+      renderVisualStage();
+    }
+  }
+
+  // Split drag with Pointer Capture + keyboard nudging
+  const stageWrap = document.getElementById("stageWrap");
+  const splitHandle = document.getElementById("splitHandle");
+  let dragging = false;
+  function updateSplitFromClientX(clientX) {
+    const rect = stageWrap.getBoundingClientRect();
+    if (!rect.width) return;
+    splitPct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+    applyDiffDisplay();
+  }
+  stageWrap.addEventListener("pointerdown", (e) => {
+    if (curDiffMode !== "split" || dataSourceState === "empty") return;
+    if (e.target.closest("button")) return;
+    dragging = true;
+    try { stageWrap.setPointerCapture(e.pointerId); } catch {}
+    updateSplitFromClientX(e.clientX);
+  });
+  stageWrap.addEventListener("pointermove", (e) => {
+    if (dragging) updateSplitFromClientX(e.clientX);
+  });
+  function stopDrag(e) {
+    if (!dragging) return;
+    dragging = false;
+    try { stageWrap.releasePointerCapture(e.pointerId); } catch {}
+  }
+  stageWrap.addEventListener("pointerup", stopDrag);
+  stageWrap.addEventListener("pointercancel", stopDrag);
+  stageWrap.addEventListener("dblclick", () => {
+    if (curDiffMode !== "split" || dataSourceState === "empty") return;
+    splitPct = 50;
+    applyDiffDisplay();
+  });
+  splitHandle.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 5 : 1;
+    if (e.key === "ArrowLeft") { e.preventDefault(); splitPct = Math.max(0, splitPct - step); applyDiffDisplay(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); splitPct = Math.min(100, splitPct + step); applyDiffDisplay(); }
+    else if (e.key === "Home") { e.preventDefault(); splitPct = 0; applyDiffDisplay(); }
+    else if (e.key === "End") { e.preventDefault(); splitPct = 100; applyDiffDisplay(); }
+  });
+
+  // Drag & drop import on stage
+  stageWrap.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    stageWrap.classList.add("drag-over");
+  });
+  stageWrap.addEventListener("dragleave", () => stageWrap.classList.remove("drag-over"));
+  stageWrap.addEventListener("drop", (e) => {
+    e.preventDefault();
+    stageWrap.classList.remove("drag-over");
+    assignLocalPair(e.dataTransfer?.files);
+  });
+
+  // File pickers
+  document.getElementById("dropRefBtn").addEventListener("click", () => document.getElementById("inputRef").click());
+  document.getElementById("dropCandBtn").addEventListener("click", () => document.getElementById("inputCand").click());
+  document.getElementById("legendRef").addEventListener("click", () => document.getElementById("inputRef").click());
+  document.getElementById("legendCand").addEventListener("click", () => document.getElementById("inputCand").click());
+  document.getElementById("btnImportPair").addEventListener("click", () => document.getElementById("inputPair").click());
+  document.getElementById("inputRef").addEventListener("change", (e) => { if (e.target.files?.[0]) assignLocalImage("ref", e.target.files[0]); e.target.value = ""; });
+  document.getElementById("inputCand").addEventListener("change", (e) => { if (e.target.files?.[0]) assignLocalImage("cand", e.target.files[0]); e.target.value = ""; });
+  document.getElementById("inputPair").addEventListener("change", (e) => { assignLocalPair(e.target.files); e.target.value = ""; });
+  document.getElementById("btnClearLocal").addEventListener("click", () => {
+    localImages = { ref: null, cand: null };
+    renderVisualStage();
+    toast("已清除本地对比图");
+  });
+  document.getElementById("btnLoadDemo").addEventListener("click", () => {
+    demoEnabled = true;
+    renderVisualStage();
+  });
+  document.getElementById("btnExitDemo").addEventListener("click", () => {
+    demoEnabled = false;
+    renderVisualStage();
+  });
+
+  document.getElementById("onionRange").addEventListener("input", (e) => {
+    onionOpacity = Number(e.target.value) / 100;
+    document.getElementById("onionVal").textContent = e.target.value + "%";
+    applyDiffDisplay();
+  });
+
+  for (const b of document.querySelectorAll("#vpSeg button")) {
+    b.addEventListener("click", () => {
+      curVp = b.dataset.vp;
+      for (const x of document.querySelectorAll("#vpSeg button")) x.classList.toggle("active", x === b);
+      renderVisualStage();
+    });
+  }
+  for (const b of document.querySelectorAll("#diffModeSeg button")) {
+    b.addEventListener("click", () => {
+      curDiffMode = b.dataset.dm;
+      for (const x of document.querySelectorAll("#diffModeSeg button")) x.classList.toggle("active", x === b);
+      applyDiffDisplay();
+    });
+  }
+
+  function renderTokens() {
+    const t = activeTarget();
+    const extracted = extractDesignTokens(t?.tokens);
+    activeMotionSpec = extracted.motionSpec;
+
+    const grid = document.getElementById("swatchGrid");
+    clearChildren(grid);
+    for (const c of extracted.swatches) {
+      const safe = sanitizeCssColor(c.value);
+      if (!safe) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "swatch";
+      const colorDiv = document.createElement("div");
+      colorDiv.className = "swatch-color";
+      colorDiv.style.backgroundColor = safe;
+      const metaDiv = document.createElement("div");
+      metaDiv.className = "swatch-meta";
+      const nameDiv = document.createElement("div");
+      nameDiv.className = "swatch-name";
+      nameDiv.textContent = c.name;
+      const hexDiv = document.createElement("div");
+      hexDiv.className = "swatch-hex";
+      hexDiv.textContent = safe;
+      metaDiv.appendChild(nameDiv);
+      metaDiv.appendChild(hexDiv);
+      btn.appendChild(colorDiv);
+      btn.appendChild(metaDiv);
+      btn.addEventListener("click", () => {
+        navigator.clipboard?.writeText(safe).catch(() => {});
+        toast("已复制 " + c.name + ": " + safe);
+      });
+      grid.appendChild(btn);
+    }
+
+    const typeEl = document.getElementById("typeScale");
+    clearChildren(typeEl);
+    for (const s of extracted.typographyScale) {
+      const row = document.createElement("div");
+      row.className = "type-row";
+      const sample = document.createElement("span");
+      sample.style.fontSize = s.size;
+      sample.style.fontWeight = s.weight;
+      sample.style.fontFamily = s.font === "JetBrains Mono" ? "var(--font-mono)" : "var(--font-sans)";
+      sample.textContent = `${s.name} · Aa 逆向取证 0x7FF4`;
+      const meta = document.createElement("span");
+      meta.className = "mono";
+      meta.textContent = `${s.size} / w${s.weight} / lh ${s.lineHeight}`;
+      row.appendChild(sample);
+      row.appendChild(meta);
+      typeEl.appendChild(row);
+    }
+
+    const matEl = document.getElementById("materialPills");
+    clearChildren(matEl);
+    for (const m of extracted.materialPills) {
+      const pill = document.createElement("span");
+      pill.className = "badge b-info";
+      pill.textContent = `${m.name}: ${m.value}`;
+      matEl.appendChild(pill);
+    }
+
+    const sp = activeMotionSpec.spring;
+    document.getElementById("motionLabel").textContent =
+      activeMotionSpec.mode === "spring" ? "spring physics" : activeMotionSpec.easingEmphasized;
+    document.getElementById("springInfo").textContent =
+      `stiffness: ${sp.stiffness} · damping: ${sp.damping} · mass: ${sp.mass} · ${activeMotionSpec.durationMs}ms`;
+    drawMotionCurve();
+  }
+
+  let motionRaf = 0;
+  function drawMotionCurve() {
+    const cv = document.getElementById("curveCanvas");
+    if (!cv) return;
+    const isLight = getThemeKind() === "light";
+    renderMotionCurveCanvas(cv, activeMotionSpec, {
+      bg: isLight ? "#f1f5f9" : "#0b1120",
+      grid: isLight ? "rgba(15,23,42,0.16)" : "rgba(148,163,184,0.22)",
+      curve: isLight ? "#0284c7" : "#38bdf8",
+      accent: isLight ? "#2563eb" : "#3b82f6",
+      text: isLight ? "#475569" : "#94a3b8",
+    });
+
+    cancelAnimationFrame(motionRaf);
+    const puck = document.getElementById("motionPuck");
+    const track = puck?.parentElement;
+    if (!puck || !track) return;
+    const start = performance.now();
+    function tick(now) {
+      const cycle = ((now - start) % 1800) / 1800;
+      const u = cycle < 0.65 ? cycle / 0.65 : 1;
+      const e = evaluateMotionAt(u, activeMotionSpec);
+      const maxX = Math.max(0, track.clientWidth - 44);
+      puck.style.transform = `translateX(${(10 + e * maxX).toFixed(1)}px)`;
+      motionRaf = requestAnimationFrame(tick);
+    }
+    motionRaf = requestAnimationFrame(tick);
+  }
+  document.getElementById("btnReplayMotion").addEventListener("click", drawMotionCurve);
+
+  function renderLedger() {
+    const t = activeTarget();
+    const stages = t?.stages || { study: "pending", spec: "pending", build: "pending", verify: "pending" };
+    for (const el of document.querySelectorAll("#stepper .step")) {
+      const s = stages[el.dataset.stage] || "pending";
+      el.classList.toggle("done", s === "done");
+      el.classList.toggle("active", s === "active");
+    }
+
+    const verdict = t?.ledger?.verdict || "PENDING";
+    const vb = document.getElementById("overallVerdict");
+    vb.textContent = verdict;
+    vb.className = "badge " + (verdict === "PASS" ? "b-ok" : verdict === "FAIL" ? "b-err" : "b-info");
+
+    const tracks = t?.ledger?.tracks || {
+      visual: { label: "Track A · 视觉与结构 (1440 / 1024 / 390)", status: "pending", items: [{ name: "待运行 web_pixels_compare 对比", status: "warn" }] },
+      interactive: { label: "Track B · 真实交互走查", status: "pending", items: [{ name: "待校验 hover / focus / empty / error / Escape", status: "warn" }] },
+      algorithm: { label: "Track C · 算法黄金单测", status: "pending", items: [{ name: "待运行黄金输入输出向量断言", status: "warn" }] },
+    };
+    const tc = document.getElementById("trackChecks");
+    clearChildren(tc);
+    for (const tr of Object.values(tracks)) {
+      const head = document.createElement("div");
+      head.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin:8px 0 4px;font-weight:600;font-size:12px";
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = tr.label;
+      const badgeSpan = document.createElement("span");
+      badgeSpan.className = "badge " + (tr.status === "pass" ? "b-ok" : tr.status === "fail" ? "b-err" : "b-warn");
+      badgeSpan.textContent = String(tr.status || "pending").toUpperCase();
+      head.appendChild(labelSpan);
+      head.appendChild(badgeSpan);
+      tc.appendChild(head);
+      for (const it of tr.items || []) {
+        const lbl = document.createElement("label");
+        lbl.className = "check-item";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = it.status === "pass";
+        cb.disabled = true;
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = it.name || "";
+        const metricSpan = document.createElement("span");
+        metricSpan.className = "mono";
+        metricSpan.style.marginLeft = "auto";
+        metricSpan.textContent = it.metric || "";
+        lbl.appendChild(cb);
+        lbl.appendChild(nameSpan);
+        lbl.appendChild(metricSpan);
+        tc.appendChild(lbl);
+      }
+    }
+
+    const rows = (t?.evidenceRows && t.evidenceRows.length > 0)
+      ? t.evidenceRows
+      : [{ id: "—", claim: "工作区尚未生成 evidence.md，运行时自动解析真实证据锚点", type: "Observed", anchor: ".agents/re-craft/<slug>/evidence.md", confidence: "Info" }];
+    const tbody = document.getElementById("evidenceBody");
+    clearChildren(tbody);
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      const tdId = document.createElement("td");
+      tdId.className = "mono";
+      tdId.textContent = r.id || "";
+      const tdClaim = document.createElement("td");
+      tdClaim.textContent = r.claim || "";
+      const tdType = document.createElement("td");
+      const typeBadge = document.createElement("span");
+      typeBadge.className = "badge " + (/obs/i.test(r.type) ? "b-ok" : /der/i.test(r.type) ? "b-info" : "b-warn");
+      typeBadge.textContent = r.type || "";
+      tdType.appendChild(typeBadge);
+      const tdAnchor = document.createElement("td");
+      tdAnchor.className = "mono";
+      tdAnchor.textContent = r.anchor || "";
+      const tdConf = document.createElement("td");
+      tdConf.textContent = r.confidence || "";
+      tr.appendChild(tdId);
+      tr.appendChild(tdClaim);
+      tr.appendChild(tdType);
+      tr.appendChild(tdAnchor);
+      tr.appendChild(tdConf);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderEngineBadge() {
+    const badge = document.getElementById("engineBadge");
+    const btn = document.getElementById("btnBootstrap");
+    if (engineState.craftAnythingReady) {
+      badge.textContent = "Craft CLI READY";
+      badge.className = "badge b-ok";
+      btn.style.display = "none";
+    } else {
+      badge.textContent = "待自举";
+      badge.className = "badge b-warn";
+      btn.style.display = "inline-flex";
+    }
+  }
+
+  function renderAll() {
+    const sel = document.getElementById("targetSelect");
+    const prev = sel.value;
+    clearChildren(sel);
+    const targets = wsState.targets || [];
+    if (targets.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "无活跃目标";
+      sel.appendChild(opt);
+    } else {
+      for (const t of targets) {
+        const opt = document.createElement("option");
+        opt.value = t.slug;
+        opt.textContent = t.slug;
+        sel.appendChild(opt);
+      }
+      if (targets.some((t) => t.slug === prev)) sel.value = prev;
+    }
+    document.getElementById("btnMode").textContent = wsState.mode === "deep" ? "Deep" : "Clean-Room";
+    document.getElementById("wbSub").textContent = targets.length > 0
+      ? `${targets.length} 个复现目标 · ${wsState.workspaceRoot || ""}`
+      : "未检测到 .agents/re-craft/ · 可直接拖入双图或点击加载示例";
+    renderEngineBadge();
+    renderVisualStage();
+    renderTokens();
+    renderLedger();
+  }
+
+  document.getElementById("targetSelect").addEventListener("change", renderAll);
+  document.getElementById("btnReload").addEventListener("click", loadState);
+  document.getElementById("btnMode").addEventListener("click", async () => {
+    const next = wsState.mode === "deep" ? "clean-room" : "deep";
+    wsState.mode = next;
+    renderAll();
+    try {
+      await rpc("tools/call", { name: "re_craft_ui_set_mode", arguments: { mode: next } });
+      toast("分析模式已切换：" + next);
+    } catch {
+      toast("已在视图中切换为 " + next);
+    }
+  });
+  document.getElementById("btnBootstrap").addEventListener("click", async () => {
+    const btn = document.getElementById("btnBootstrap");
+    btn.disabled = true;
+    btn.textContent = "自举中…";
+    try {
+      const res = await rpc("tools/call", { name: "re_craft_ui_run_bootstrap", arguments: { mode: "auto" } });
+      if (res?.structuredContent) engineState = res.structuredContent;
+      renderEngineBadge();
+      toast(engineState.craftAnythingReady ? "Craft CLI 自举完成！" : "自举已执行，请查看状态日志");
+    } catch (err) {
+      toast("自举失败：" + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "一键自举";
+    }
+  });
+  document.getElementById("btnSendFix").addEventListener("click", async () => {
+    if (dataSourceState === "calibration-demo") {
+      toast("校准示例数据禁止发送给 Agent，请导入实拍图");
+      return;
+    }
+    if (dataSourceState === "empty") {
+      toast("请先导入对比图或等待工作区生成实拍截图");
+      return;
+    }
+    const t = activeTarget();
+    const openDefects = t?.ledger?.defects || [];
+    const msg = buildRefinementPrompt({
+      slug: t?.slug || "current",
+      viewport: curVp,
+      diffMode: curDiffMode,
+      metrics: currentMetrics,
+      openDefects,
+    });
+    try {
+      if (hostCaps && hostCaps.message) {
+        await rpc("ui/message", { role: "user", content: [{ type: "text", text: msg }] });
+        toast("已发送精修指令到对话");
+      } else {
+        await navigator.clipboard?.writeText(msg).catch(() => {});
+        toast("当前视图无会话通道，已复制精修指令");
+      }
+    } catch (err) {
+      toast("发送失败：" + err.message);
+    }
+  });
+
+  async function loadState() {
+    try {
+      const [wsRes, engRes] = await Promise.allSettled([
+        rpc("tools/call", { name: "re_craft_ui_get_workspace_state", arguments: {} }),
+        rpc("tools/call", { name: "re_craft_bootstrap_status", arguments: {} }),
+      ]);
+      if (wsRes.status === "fulfilled" && wsRes.value?.structuredContent) {
+        wsState = wsRes.value.structuredContent;
+      }
+      if (engRes.status === "fulfilled" && engRes.value?.structuredContent) {
+        engineState = engRes.value.structuredContent;
+      }
+    } finally {
+      renderAll();
+    }
+  }
+
+  window.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && pending.has(msg.id)) {
+      const p = pending.get(msg.id);
+      pending.delete(msg.id);
+      clearTimeout(p.timer);
+      if (msg.error) p.reject(new Error(msg.error.message || "RPC error"));
+      else p.resolve(msg.result);
+      return;
+    }
+    if (msg.method === "ping" && msg.id !== undefined) {
+      post({ jsonrpc: "2.0", id: msg.id, result: {} });
+      return;
+    }
+    if (msg.method === "ui/notifications/tool-result") {
+      const sc = msg.params?.structuredContent;
+      if (sc && Array.isArray(sc.targets)) { wsState = sc; renderAll(); }
+      else if (sc?.kind === "cany-bundle" && sc.target) {
+        wsState = { ...wsState, targets: [sc.target], activeTarget: sc.target.slug };
+        renderAll();
+      } else if (sc && "craftAnythingReady" in sc) {
+        engineState = sc;
+        renderEngineBadge();
+      }
+    } else if (msg.method === "ui/notifications/host-context-changed") {
+      applyHostStyles(msg.params?.styles?.variables, msg.params?.theme);
+    }
+  });
+
+  renderAll();
+  rpc("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appCapabilities: {},
+    appInfo: { name: "re-craft-workbench", version: "1.2.0" },
+  })
+    .then((init) => {
+      hostCaps = init?.hostCapabilities || {};
+      applyHostStyles(init?.hostContext?.styles?.variables, init?.hostContext?.theme);
+      notify("ui/notifications/initialized", {});
+      return loadState();
+    })
+    .catch(() => renderAll());
+})();
+</script>
+</body>
+</html>

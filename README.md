@@ -30,7 +30,7 @@ re-craft-studio/
 > `agy plugin install` 目前支持本地目录或 `plugin@marketplace`（`agy plugin validate` 额外支持 GitHub URL / `.zip`）。
 
 ```powershell
-# 克隆后安装（或下载 Release 中的 antigravity-re-craft-studio-1.1.0.zip 解压）
+# 克隆后安装（或下载 Release 中的 antigravity-re-craft-studio-1.2.0.zip 解压）
 git clone https://github.com/MuseLinn/re-craft-studio.git
 agy plugin validate --strict ./re-craft-studio/dist/antigravity-re-craft-studio
 agy plugin install ./re-craft-studio/dist/antigravity-re-craft-studio
@@ -45,7 +45,7 @@ agy plugin validate --strict https://github.com/MuseLinn/re-craft-studio/tree/ma
 
 ```powershell
 # 方式 A：直接从 GitHub Release tarball 一键安装（推荐）
-musepi plugin install https://github.com/MuseLinn/re-craft-studio/releases/download/v1.1.0/musepi-re-craft-studio-1.1.0.tgz
+musepi plugin install https://github.com/MuseLinn/re-craft-studio/releases/download/v1.2.0/musepi-re-craft-studio-1.2.0.tgz
 
 # 方式 B：克隆后本地链接安装（或 GUI 设置 → 插件 → 本地路径/拖入文件夹）
 musepi plugin install ./re-craft-studio/dist/musepi-re-craft-studio

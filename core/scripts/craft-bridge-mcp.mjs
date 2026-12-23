@@ -30,7 +30,7 @@ import {
 } from "./workspace-state.mjs";
 
 const SERVER_NAME = "re-craft-bridge";
-const SERVER_VERSION = "1.1.0";
+const SERVER_VERSION = "1.2.0";
 const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const IS_MUSEPI_CLIENT = process.argv.includes("--client=musepi");
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -842,12 +842,16 @@ async function handleRequest(msg) {
 
 	if (method === "resources/list") {
 		reply(id, {
-			resources: UI_RESOURCES.map(({ file, ...rest }) => rest),
+			resources: IS_MUSEPI_CLIENT ? [] : UI_RESOURCES.map(({ file, ...rest }) => rest),
 		});
 		return;
 	}
 
 	if (method === "resources/read") {
+		if (IS_MUSEPI_CLIENT) {
+			replyError(id, -32002, `UI resources disabled for MusePi client (native Cordis UI active).`);
+			return;
+		}
 		const uri = params?.uri;
 		const content = readUiResource(uri);
 		if (!content) {

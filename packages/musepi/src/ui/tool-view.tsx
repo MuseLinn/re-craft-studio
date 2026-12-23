@@ -56,7 +56,7 @@ export function Body({ result }: ToolRenderProps): ReactNode {
 			.join("\n")
 			.trim();
 		return (
-			<pre style={{ margin: 0, padding: "6px 10px 10px", fontSize: 11, whiteSpace: "pre-wrap", color: "#8fa0ba" }}>
+			<pre className="rc-muted" style={{ margin: 0, padding: "6px 10px 10px", fontSize: 11, whiteSpace: "pre-wrap" }}>
 				{text || "等待执行结果…"}
 			</pre>
 		);
@@ -76,17 +76,7 @@ export function Body({ result }: ToolRenderProps): ReactNode {
 	];
 
 	return (
-		<div
-			style={{
-				background: "#0b0f17",
-				border: "1px solid rgba(148,163,184,0.18)",
-				borderRadius: 10,
-				padding: "10px 12px",
-				margin: "4px 6px 8px",
-				color: "#e6edf7",
-				fontFamily: '"Inter", system-ui, sans-serif',
-			}}
-		>
+		<div className="rc-tool-card">
 			<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
 				<span style={{ fontWeight: 600, fontSize: 12 }}>RE &amp; Craft Studio · 环境矩阵</span>
 				<span className={craft?.ready ? "rc-badge rc-badge-ok" : "rc-badge rc-badge-warn"}>
@@ -97,20 +87,12 @@ export function Body({ result }: ToolRenderProps): ReactNode {
 				{rows.map((r) => {
 					const b = statusBadge(r.ok, r.opt);
 					return (
-						<div
-							key={r.name}
-							style={{
-								background: "#121a2b",
-								border: "1px solid rgba(148,163,184,0.14)",
-								borderRadius: 8,
-								padding: "6px 8px",
-							}}
-						>
+						<div key={r.name} className="rc-tool-tile">
 							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
 								<span style={{ fontWeight: 600, fontSize: 11.5 }}>{r.name}</span>
 								<span className={b.cls}>{b.text}</span>
 							</div>
-							<div className="rc-mono" style={{ fontSize: 10, color: "#8fa0ba", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+							<div className="rc-mono rc-muted" style={{ fontSize: 10, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
 								{r.meta}
 							</div>
 						</div>
@@ -118,7 +100,7 @@ export function Body({ result }: ToolRenderProps): ReactNode {
 				})}
 			</div>
 			{!craft?.ready ? (
-				<div style={{ marginTop: 8, fontSize: 11, color: "#93c5fd" }}>
+				<div className="rc-muted" style={{ marginTop: 8, fontSize: 11 }}>
 					提示：在右侧「逆向复现」面板点击「一键自举」或执行 <span className="rc-mono">/re-setup --auto</span>（免装 Rust，SHA-256 校验）。
 				</div>
 			) : null}

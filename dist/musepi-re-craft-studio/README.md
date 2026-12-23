@@ -1,4 +1,4 @@
-# RE & Craft Studio (MusePi Track A Edition)
+# RE & Craft Studio v1.2.0 (MusePi Track A Edition)
 
 适用于 MusePi 客户端的原生 Track A (Cordis) + Agent Plugins 1.0.0 插件包，协同 **REA** 与裁剪版 **Craft Anything** MCP 桥接能力。
 
