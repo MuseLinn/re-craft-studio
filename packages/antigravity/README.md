@@ -1,4 +1,4 @@
-# RE & Craft Studio v1.2.1 (Antigravity Edition)
+# RE & Craft Studio v1.2.2 (Antigravity Edition)
 
 全栈逆向取证与高保真参考复现工作台，协同 **REA** (`morluto/rea`) 与 **Craft Anything** (`storytold/craft-anything`) 裁剪桥接能力。
 
