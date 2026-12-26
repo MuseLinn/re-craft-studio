@@ -40,7 +40,7 @@ import {
 } from "./workspace-state.mjs";
 
 const SERVER_NAME = "re-craft-bridge";
-const SERVER_VERSION = "1.2.2";
+const SERVER_VERSION = "1.2.3";
 const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const IS_MUSEPI_CLIENT = process.argv.includes("--client=musepi");
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));

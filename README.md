@@ -23,6 +23,22 @@ re-craft-studio/
     └── musepi-re-craft-studio/         # 自包含 MusePi 发行目录
 ```
 
+## 界面预览
+
+以下截图由视觉探针加载真实样式表渲染（工作台展示内置 `DEMO · 校准示例`，非实拍对比数据）。
+
+### Antigravity（MCP Apps 工作台与环境卡）
+
+![Antigravity RE & Craft Workbench](docs/assets/agy-workbench-dark.png)
+
+![Antigravity Doctor Card](docs/assets/agy-doctor-card-dark.png)
+
+### MusePi（原生 Track A 右侧面板 · 浅色 / 深色 + Composer 模式胶囊）
+
+| 浅色主题 | 深色主题 |
+| --- | --- |
+| ![MusePi Panel Light](docs/assets/musepi-panel-light.png) | ![MusePi Panel Dark](docs/assets/musepi-panel-dark.png) |
+
 ## 安装方法
 
 ### 1. Antigravity
@@ -30,7 +46,7 @@ re-craft-studio/
 > `agy plugin install` 目前支持本地目录或 `plugin@marketplace`（`agy plugin validate` 额外支持 GitHub URL / `.zip`）。
 
 ```powershell
-# 克隆后安装（或下载 Release 中的 antigravity-re-craft-studio-1.2.2.zip 解压）
+# 克隆后安装（或下载 Release 中的 antigravity-re-craft-studio-1.2.3.zip 解压）
 git clone https://github.com/MuseLinn/re-craft-studio.git
 agy plugin validate --strict ./re-craft-studio/dist/antigravity-re-craft-studio
 agy plugin install ./re-craft-studio/dist/antigravity-re-craft-studio
@@ -44,10 +60,13 @@ agy plugin validate --strict https://github.com/MuseLinn/re-craft-studio/tree/ma
 > `musepi plugin install` 支持 npm 包、Git 仓库、`https://.../*.tgz` 压缩包与本地目录（MusePi ≥ 0.8.5 为**复制**安装，≤ 0.8.4 为链接；开发热重载请使用 `musepi plugin link <dir>`）。
 
 ```powershell
-# 方式 A：直接从 GitHub Release tarball 一键安装（推荐）
-musepi plugin install https://github.com/MuseLinn/re-craft-studio/releases/download/v1.2.2/musepi-re-craft-studio-1.2.2.tgz
+# 方式 A：通过 npm 一键安装（推荐，支持后续自动更新）
+musepi plugin install musepi-re-craft-studio
 
-# 方式 B：克隆后本地复制安装（或 GUI 设置 → 插件 → 本地路径/拖入文件夹）
+# 方式 B：从 GitHub Release tarball 安装
+musepi plugin install https://github.com/MuseLinn/re-craft-studio/releases/download/v1.2.3/musepi-re-craft-studio-1.2.3.tgz
+
+# 方式 C：克隆后本地复制安装（或 GUI 设置 → 插件 → 本地路径/拖入文件夹）
 musepi plugin install ./re-craft-studio/dist/musepi-re-craft-studio
 
 # 开发热重载（符号链接）

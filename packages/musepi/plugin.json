@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "re-craft-studio",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Full-stack reverse engineering forensics and high-fidelity clean-room reproduction workbench pairing REA with trimmed Craft Anything capture and verification tools.",
   "author": {
     "name": "MuseLinn",

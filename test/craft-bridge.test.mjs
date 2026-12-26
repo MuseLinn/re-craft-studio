@@ -75,7 +75,7 @@ test("craft-bridge: clean-room gating, deep mode switching, restart notes, stder
 			capabilities: {},
 			clientInfo: { name: "test", version: "1.0" },
 		});
-		assert.equal(init.result.serverInfo.version, "1.2.2");
+		assert.equal(init.result.serverInfo.version, "1.2.3");
 
 		// (e) tools/list includes re_craft_set_mode and core target tools with upstream schemas
 		const list = await bridge.request("tools/list");
