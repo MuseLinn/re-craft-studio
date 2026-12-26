@@ -1,6 +1,6 @@
 {
   "name": "re-craft-studio-monorepo",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -13,6 +13,7 @@
     "build": "node ./scripts/sync-packages.mjs",
     "sync": "node scripts/sync-packages.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:musepi": "bun test test/musepi-entry.test.ts",
     "doctor": "node core/scripts/doctor.mjs",
     "bootstrap:check": "node core/scripts/bootstrap-deps.mjs --check",
     "bootstrap:auto": "node core/scripts/bootstrap-deps.mjs --auto",

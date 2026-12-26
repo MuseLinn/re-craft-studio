@@ -24,6 +24,7 @@ Choose the lightest tier that yields complete, verifiable fidelity:
   - **Selective Escalation**: Drill down into **REA Deep** mode *only* for black-box WebGL/Canvas shaders, custom physics spring solvers, obfuscated state-sync protocols, or proprietary layout math that cannot be observed cleanly from outside.
 - **Native Binary / Algorithm / Protocol / Mobile (Android/iOS/HarmonyOS) / Electron Internals**:
   - **Study phase**: Start directly in **REA Deep** mode (plus `android_app_graph_build` / `harmony_app_graph_build` / `apple_app_graph_build` where applicable) to lock down exact formulas, framing, constants, and edge cases.
+  - Craft deep-only tools (app graphs, stand-in, snapshots, ledger/coverage/claim checks) require Deep mode: open the target with `core_target_open` first; on `needs_deep_mode` ask the user, then `re_craft_set_mode`.
   - **Build phase**: Enforce **clean-room equivalent engineering** — re-implement the verified behavior in idiomatic, typed code native to the target workspace. Never copy decompiled pseudocode, minified bundles, or copyrighted logos/images/brand copy.
 
 ## The 4-Step Closed Loop

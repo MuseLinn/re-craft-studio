@@ -18,15 +18,16 @@ import {
 	readBootstrapState,
 	runNodeScript,
 	safeParseJson,
+	VALID_DEPTHS,
 } from "./runtime-service";
 
 export const name = "musepi-re-craft-studio";
 export const inject = ["tools", "commands", "systemPrompt", "settings", "slots", "rpc"] as const;
 
 interface ReCraftConfig {
-	defaultDepth?: AnalysisDepth;
-	craftAnythingCliPath?: string;
-	autoBootstrapOnFirstUse?: boolean;
+	"reCraftStudio.defaultDepth"?: string;
+	"reCraftStudio.craftAnythingCliPath"?: string;
+	"reCraftStudio.autoBootstrapOnFirstUse"?: boolean;
 }
 
 interface SettingDescriptor {
@@ -106,9 +107,14 @@ interface PluginAPI {
 }
 
 export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
-	const defaultDepth: AnalysisDepth = config.defaultDepth ?? "auto-tiered";
-	const defaultCliPath = config.craftAnythingCliPath ?? "";
-	const defaultAutoBootstrap = config.autoBootstrapOnFirstUse !== false;
+	const rawDepth = config["reCraftStudio.defaultDepth"];
+	const defaultDepth: AnalysisDepth =
+		typeof rawDepth === "string" && (VALID_DEPTHS as readonly string[]).includes(rawDepth)
+			? (rawDepth as AnalysisDepth)
+			: "auto-tiered";
+	const defaultCliPath =
+		typeof config["reCraftStudio.craftAnythingCliPath"] === "string" ? config["reCraftStudio.craftAnythingCliPath"] : "";
+	const defaultAutoBootstrap = config["reCraftStudio.autoBootstrapOnFirstUse"] !== false;
 	const cliEnv = (): Record<string, string> => (defaultCliPath ? { CRAFT_ANYTHING_CLI: defaultCliPath } : {});
 
 	// 1. Register plugin settings
@@ -117,7 +123,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 		type: "enum",
 		default: defaultDepth,
 		ui: {
-			tab: "plugins",
+			tab: "tools",
 			group: "RE & Craft Studio",
 			label: "Default Analysis Depth",
 			description: "Select how RE & Craft Studio chooses between clean-room extraction and REA deep analysis.",
@@ -146,7 +152,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 		type: "string",
 		default: defaultCliPath,
 		ui: {
-			tab: "plugins",
+			tab: "tools",
 			group: "RE & Craft Studio",
 			label: "Custom craft-anything-cli Path",
 			description: "Optional override path to craft-anything-cli executable. Leave empty to auto-resolve.",
@@ -158,7 +164,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 		type: "boolean",
 		default: defaultAutoBootstrap,
 		ui: {
-			tab: "plugins",
+			tab: "tools",
 			group: "RE & Craft Studio",
 			label: "Prompt Auto-Bootstrap on First Use",
 			description: "Detect missing core dependencies on first request and offer one-click SHA-256 verified setup.",
@@ -167,7 +173,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 
 	// 2. Register plugin-scoped RPC methods for right panel & composer pill
 	ctx.rpc.register("status", async (_value, rpcCtx) => {
-		const doc = runNodeScript(DOCTOR_SCRIPT, ["--json"], cliEnv(), 20000);
+		const doc = await runNodeScript(DOCTOR_SCRIPT, ["--json"], cliEnv(), 20000);
 		const ws = await loadWorkspaceState(rpcCtx?.cwd);
 		return {
 			doctor: safeParseJson(doc.stdout),
@@ -180,13 +186,13 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 
 	ctx.rpc.register("setMode", async (value) => {
 		const raw = value && typeof value === "object" ? (value as { mode?: unknown }).mode : "clean-room";
-		const mode = persistAnalysisMode(String(raw ?? "clean-room"));
+		const mode = await persistAnalysisMode(String(raw ?? "clean-room"));
 		return { mode };
 	});
 
 	ctx.rpc.register("bootstrap", async (value) => {
 		const mode = value && typeof value === "object" && (value as { mode?: unknown }).mode === "auto" ? "--auto" : "--check";
-		const res = runNodeScript(BOOTSTRAP_SCRIPT, [mode, "--json", "--skip-rea-probe"], cliEnv(), 180000);
+		const res = await runNodeScript(BOOTSTRAP_SCRIPT, [mode, "--json", "--skip-rea-probe"], cliEnv(), 180000);
 		return {
 			ok: res.ok,
 			status: res.status,
@@ -206,8 +212,8 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 			properties: {},
 			additionalProperties: false,
 		},
-		execute: async () => {
-			const res = runNodeScript(DOCTOR_SCRIPT, ["--json"], cliEnv(), 30000);
+		execute: async (_toolCallId, _params, signal) => {
+			const res = await runNodeScript(DOCTOR_SCRIPT, ["--json"], cliEnv(), 30000, signal);
 			const text = res.stdout || res.stderr || "Doctor produced no output.";
 			return {
 				content: [{ type: "text", text }],
@@ -237,7 +243,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 			},
 			additionalProperties: false,
 		},
-		execute: async (_toolCallId, params) => {
+		execute: async (_toolCallId, params, signal) => {
 			const mode = String(params?.mode ?? "check");
 			const args: string[] = ["--json"];
 			if (mode === "auto") {
@@ -253,7 +259,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 				args.push("--check");
 			}
 			const timeoutMs = mode === "auto" && params?.preferSource === true ? 900000 : 300000;
-			const res = runNodeScript(BOOTSTRAP_SCRIPT, args, cliEnv(), timeoutMs);
+			const res = await runNodeScript(BOOTSTRAP_SCRIPT, args, cliEnv(), timeoutMs, signal);
 			const text = res.stdout || res.stderr || "Bootstrap script produced no output.";
 			return {
 				content: [{ type: "text", text }],
@@ -292,7 +298,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 	ctx.commands.register("re-doctor", {
 		description: "Diagnose RE & Craft Studio engines (REA, craft-anything-cli, optional RE backends).",
 		handler: async (_args, cmdCtx) => {
-			const res = runNodeScript(DOCTOR_SCRIPT, [], cliEnv(), 30000);
+			const res = await runNodeScript(DOCTOR_SCRIPT, [], cliEnv(), 30000);
 			cmdCtx?.ui?.notify?.(res.stdout || res.stderr || "RE & Craft doctor completed.", res.ok ? "info" : "warning");
 		},
 	});
@@ -304,7 +310,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 			const argv = trimmed.includes("--auto")
 				? ["--auto", ...(trimmed.includes("--prefer-source") ? ["--prefer-source"] : [])]
 				: ["--check"];
-			const res = runNodeScript(BOOTSTRAP_SCRIPT, argv, cliEnv(), 300000);
+			const res = await runNodeScript(BOOTSTRAP_SCRIPT, argv, cliEnv(), 300000);
 			cmdCtx?.ui?.notify?.(res.stdout || res.stderr || "RE & Craft setup finished.", res.ok ? "info" : "error");
 		},
 	});

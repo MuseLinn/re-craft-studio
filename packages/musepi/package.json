@@ -1,6 +1,6 @@
 {
   "name": "musepi-re-craft-studio",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -17,6 +17,7 @@
     "scripts",
     "skills",
     "assets",
+    "config.json",
     "plugin.json",
     "mcp.json",
     "README.md"
@@ -27,6 +28,9 @@
     "icon": "assets/logo.svg",
     "extensions": [
       "./src/index.ts"
-    ]
+    ],
+    "host": {
+      "configStorage": "settings"
+    }
   }
 }

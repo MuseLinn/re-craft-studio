@@ -2,18 +2,28 @@
 /**
  * RE & Craft Studio — Zero-Dependency Craft Anything Trimmed Stdio MCP Bridge
  *
- * Exposes ONLY the 16 complementary Craft Anything tools (never rebuild_*!) plus
- * `re_craft_bootstrap_status` over standard MCP JSON-RPC 2.0 (newline-delimited stdio).
+ * Exposes ONLY the 21 allowlisted Craft Anything tools (16 complementary tools +
+ * 5 core target/session tools; never rebuild_*!) plus RE & Craft Studio status,
+ * mode-switching, and MCP Apps UI helper tools over standard MCP JSON-RPC 2.0
+ * (newline-delimited stdio).
+ *
+ * Mode semantics (user-owned):
+ * - Reads persisted analysis mode (`"clean-room"` | `"deep"`) via `getAnalysisMode()`
+ *   on every tool call (`~/.re-craft-studio/config.json`).
+ * - Deep-only tools (`web_standin_*`, `*_app_graph_build`, `web_snapshots_compare`,
+ *   `app_ledger_build`, `app_coverage_evaluate`, `app_rebuild_claim_check`) are
+ *   never executed silently in clean-room mode; they return `needs_deep_mode`
+ *   without spawning or restarting the upstream CLI.
+ * - Switching mode via `re_craft_set_mode` (or the UI toggle) disposes the old
+ *   upstream session cleanly and starts a fresh one on the next call. Each
+ *   `UpstreamSession` owns its own `pending` map and stderr ring buffer so
+ *   disposing an old session never fails a new session's handshake.
  *
  * Safe on brand-new machines:
- * - Starts cleanly with zero third-party npm dependencies and ZERO crash if
- *   `craft-anything-cli` is not yet installed.
- * - Resolves binary path from: CRAFT_ANYTHING_CLI -> ~/.re-craft-studio/config.json
+ * - Zero third-party npm dependencies; starts cleanly even if `craft-anything-cli`
+ *   is not yet installed.
+ * - Resolves CLI path from: CRAFT_ANYTHING_CLI -> ~/.re-craft-studio/config.json
  *   -> ~/.re-craft-studio/bin/craft-anything-cli(.exe) -> system PATH.
- * - When installed, lazily spawns `craft-anything-cli mcp --all-tools` on demand so
- *   stateful tools (web_standin_start / web_standin_stop, captures) work seamlessly
- *   while strictly enforcing the allowlist and hard-blocking any `rebuild_*` call.
- * - Falls back cleanly to structured bootstrap guidance if not yet installed.
  */
 
 import { spawn, spawnSync } from "node:child_process";
@@ -30,11 +40,14 @@ import {
 } from "./workspace-state.mjs";
 
 const SERVER_NAME = "re-craft-bridge";
-const SERVER_VERSION = "1.2.0";
+const SERVER_VERSION = "1.2.1";
 const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const IS_MUSEPI_CLIENT = process.argv.includes("--client=musepi");
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const UI_DIR = resolve(SCRIPT_DIR, "..", "ui");
+const MAX_STDERR_BYTES = 8192;
+const ERROR_STDERR_TAIL_CHARS = 2000;
+const DEEP_ONLY_SUFFIX = " Requires Deep mode.";
 
 const DOCTOR_CARD_URI = "ui://re-craft-studio/doctor-card.html";
 const WORKBENCH_URI = "ui://re-craft-studio/workbench.html";
@@ -98,206 +111,736 @@ const APP_ONLY_META = {
 };
 
 /**
- * The 16 allowlisted complementary Craft Anything tools (plus `re_craft_bootstrap_status`).
- * Names match upstream Craft Anything MCP IDs; kebab-case aliases are also accepted on call.
+ * The 10 Craft Anything tools that upstream 0.7.0 refuses or hides in Clean-Room mode.
+ */
+const DEEP_ONLY_TOOLS = new Set([
+	"web_standin_build",
+	"web_standin_start",
+	"web_standin_stop",
+	"harmony_app_graph_build",
+	"android_app_graph_build",
+	"apple_app_graph_build",
+	"web_snapshots_compare",
+	"app_ledger_build",
+	"app_coverage_evaluate",
+	"app_rebuild_claim_check",
+]);
+
+function withDeepSuffix(description, toolName) {
+	if (!DEEP_ONLY_TOOLS.has(toolName)) return description;
+	const base = String(description ?? "").trim();
+	if (base.endsWith(DEEP_ONLY_SUFFIX.trim())) return base;
+	return `${base}${DEEP_ONLY_SUFFIX}`;
+}
+
+/**
+ * The 21 allowlisted Craft Anything tools (5 core target/session + 16 complementary)
+ * plus RE & Craft Studio native status, mode-switch, and MCP Apps tools.
+ * Input schemas mirror upstream craft-anything-cli 0.7.0 verbatim.
  */
 const ALLOWED_TOOL_DEFS = [
+	// Core target / session management (5)
+	{
+		name: "core_target_open",
+		description: "Open a file, app bundle or folder as the active target. Detects what it is from its contents. For raw machine code pass format=raw-binary with architecture and entry_point.",
+		inputSchema: {
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
+			properties: {
+				architecture: {
+					default: null,
+					description: "Required with raw-binary: x86, x86_64, arm, arm64.",
+					type: ["string", "null"],
+				},
+				entry_point: {
+					default: null,
+					description: "Required with raw-binary: load/entry address (0x-hex).",
+					type: ["string", "null"],
+				},
+				format: {
+					default: null,
+					description: "Force a format: `raw-binary` or `dos-com`.",
+					type: ["string", "null"],
+				},
+				language_id: {
+					default: null,
+					description: "Optional Deep-mode processor pin: a Ghidra language id such as `RISCV:LE:64:RV64GC`,\n`PowerPC:BE:32:default`, `6502:LE:16:default`, `MIPS:BE:32:default` or `ARM:LE:32:v7`.\nTakes effect only in Deep mode (Ghidra); it lets Deep target processors the built-in\nclean-room engine doesn't cover, and overrides the `ghidra.language_id` setting for this\ntarget. Ignored in Clean room.",
+					type: ["string", "null"],
+				},
+				path: {
+					description: "Absolute path to a file, app bundle or folder.",
+					type: "string",
+				},
+			},
+			required: ["path"],
+			title: "OpenParams",
+			type: "object",
+		},
+	},
+	{
+		name: "core_target_close",
+		description: "Close the active target (or the one named). Evidence stays in the project.",
+		inputSchema: {
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
+			properties: {
+				target_id: {
+					default: null,
+					description: "Target to close; the active one when omitted.",
+					type: ["string", "null"],
+				},
+			},
+			title: "CloseParams",
+			type: "object",
+		},
+	},
+	{
+		name: "core_session_show",
+		description: "What's open, which target is active, Clean room or Deep mode, evidence and unknown counts, version.",
+		inputSchema: {
+			additionalProperties: false,
+			properties: {},
+			type: "object",
+		},
+	},
+	{
+		name: "core_targets_list",
+		description: "Every open target with its id, kind and sha256.",
+		inputSchema: {
+			additionalProperties: false,
+			properties: {},
+			type: "object",
+		},
+	},
+	{
+		name: "core_target_select",
+		description: "Make another open target the active one.",
+		inputSchema: {
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
+			properties: {
+				target_id: {
+					type: "string",
+				},
+			},
+			required: ["target_id"],
+			title: "SelectParams",
+			type: "object",
+		},
+	},
 	// Clean-room multi-viewport & interactive capture + local stand-in (6)
 	{
 		name: "web_site_capture",
-		description: "Clean-room multi-viewport capture of a target web URL (screenshots, computed styles, breakpoints, noise pass). Use before UI reproduction.",
+		description: "Clean-room multi-viewport capture of the open target website (screenshots, computed styles, breakpoints, noise pass). Open the target first with core_target_open.",
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				url: { type: "string", description: "Target HTTP/HTTPS URL to capture." },
-				output_directory: { type: "string", description: "Directory to store captures (use .agents/re-craft/<slug>/captures/)." },
-				widths: { type: "array", items: { type: "number" }, description: "Viewport widths, e.g. [1440, 1024, 390]." },
-				noise_pass: { type: "boolean", description: "Run stability pass to filter animation/cursor noise." },
+				include_html: {
+					default: true,
+					description: "Keep the rendered HTML (default true).",
+					type: "boolean",
+				},
+				max_height: {
+					default: 12000,
+					description: "Tallest screenshot in CSS pixels; longer pages are cut here (600..=20000, default 12000).",
+					format: "uint32",
+					minimum: 0,
+					type: "integer",
+				},
+				noise_pass: {
+					default: false,
+					description: "Photograph each width a second time a moment later and save the parts that changed by\nthemselves (carousels, videos, animations) as noise-<width>.png, white where it changed,\nso comparisons can leave them out (default false).",
+					type: "boolean",
+				},
+				output_directory: {
+					description: "Absolute path of a folder that does not exist yet; the capture is written there.",
+					type: "string",
+				},
+				timeout_secs: {
+					default: 90,
+					format: "uint64",
+					minimum: 0,
+					type: "integer",
+				},
+				widths: {
+					default: [1440, 390],
+					description: "Page widths to screenshot, in CSS pixels (1..=4 widths, each 320..=3840). Default: desktop and phone.",
+					items: {
+						format: "uint32",
+						minimum: 0,
+						type: "integer",
+					},
+					type: "array",
+				},
 			},
-			additionalProperties: true,
+			required: ["output_directory"],
+			title: "CaptureParams",
+			type: "object",
 		},
 	},
 	{
 		name: "web_page_states_capture",
-		description: "Capture interactive page state trees (hover, focus, open menus/modals/tabs, form validation states) for clean-room UI & motion extraction.",
+		description: "Capture interactive page state trees (menus, pop-ups, tabs, collapsed sections) on the open target website for clean-room UI & motion extraction.",
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				output_directory: { type: "string", description: "Directory to save state captures (.agents/re-craft/<slug>/states/)." },
-				width: { type: "number", description: "Viewport width for interactive state probing." },
+				max_states: {
+					default: 4,
+					description: "Most controls to open (1..=8, default 4).",
+					format: "uint",
+					minimum: 0,
+					type: "integer",
+				},
+				output_directory: {
+					description: "Absolute path of a folder that does not exist yet; the states are written there.",
+					type: "string",
+				},
+				timeout_secs: {
+					default: 90,
+					format: "uint64",
+					minimum: 0,
+					type: "integer",
+				},
+				width: {
+					default: 1440,
+					description: "Page width in CSS pixels (320..=3840, default 1440).",
+					format: "uint32",
+					minimum: 0,
+					type: "integer",
+				},
 			},
-			additionalProperties: true,
+			required: ["output_directory"],
+			title: "StatesParams",
+			type: "object",
 		},
 	},
 	{
 		name: "web_standin_build",
-		description: "Build a deterministic offline replay stand-in from a recorded web walkthrough so verification never hits live production backends.",
+		description: withDeepSuffix("Build a deterministic offline replay stand-in from a recorded HAR file so verification never hits live production backends.", "web_standin_build"),
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				path: { type: "string", description: "Path to the walkthrough recording." },
-				output_dir: { type: "string", description: "Output directory for the stand-in server bundle." },
+				hidden_values: {
+					default: [],
+					description: "Values to drop wherever they appear, in every encoding (emails, ids, tokens). Only their count is recorded.",
+					items: { type: "string" },
+					type: "array",
+				},
+				include_static: {
+					default: false,
+					description: "Also keep pages, scripts, styles, pictures, fonts and media.",
+					type: "boolean",
+				},
+				limit: {
+					default: 50,
+					description: "Routes per page (1–1000).",
+					format: "uint",
+					minimum: 0,
+					type: "integer",
+				},
+				offset: {
+					default: 0,
+					format: "uint",
+					minimum: 0,
+					type: "integer",
+				},
+				only_hosts: {
+					default: [],
+					description: "Only these hosts, e.g. api.example.com (or with a port). Default: every host.",
+					items: { type: "string" },
+					type: "array",
+				},
+				output_dir: {
+					description: "Absolute path of the folder to write standin.json in (made if missing). An earlier stand-in there is replaced.",
+					type: "string",
+				},
+				path: {
+					description: "Absolute path of the recording (.har).",
+					type: "string",
+				},
 			},
-			additionalProperties: true,
+			required: ["path", "output_dir"],
+			title: "BuildParams",
+			type: "object",
 		},
 	},
 	{
 		name: "web_standin_start",
-		description: "Start a local offline stand-in replay server produced by web_standin_build.",
+		description: withDeepSuffix("Start a local offline stand-in replay server produced by web_standin_build.", "web_standin_start"),
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				path: { type: "string", description: "Path to the stand-in directory." },
+				path: {
+					description: "Absolute path of a file written by web_standin_build, or the folder holding it.",
+					type: "string",
+				},
+				port: {
+					default: 0,
+					description: "The port to listen on. 0 (the default) picks a free one.",
+					format: "uint16",
+					maximum: 65535,
+					minimum: 0,
+					type: "integer",
+				},
+				wait: {
+					default: false,
+					description: "Keep this call going until it's cancelled, then stop and say what was answered. For a one-off\ncommand line, whose session would otherwise end and take the stand-in with it. No other tool\ncan run in this session meanwhile.",
+					type: "boolean",
+				},
 			},
-			additionalProperties: true,
+			required: ["path"],
+			title: "StartParams",
+			type: "object",
 		},
 	},
 	{
 		name: "web_standin_stop",
-		description: "Stop the active local stand-in replay server.",
+		description: withDeepSuffix("Stop a stand-in started by web_standin_start and free its port.", "web_standin_stop"),
 		inputSchema: {
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
+			properties: {
+				all: {
+					default: false,
+					description: "Stop every stand-in in this session.",
+					type: "boolean",
+				},
+				id: {
+					default: null,
+					description: "The id web_standin_start returned.",
+					type: ["string", "null"],
+				},
+			},
+			title: "StopParams",
 			type: "object",
-			properties: {},
-			additionalProperties: true,
 		},
 	},
 	{
 		name: "native_window_capture",
-		description: "Capture a native desktop window (title/pid/region) for clean-room desktop UI comparison and token extraction.",
+		description: "Start a native desktop program, wait for its window, capture a PNG (and optional UI tree), and close it. Runs the program, so it needs user consent.",
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				output_directory: { type: "string", description: "Output directory for window captures." },
-				window_title: { type: "string", description: "Optional window title substring." },
+				args: {
+					default: [],
+					description: "Arguments for it.",
+					items: { type: "string" },
+					type: "array",
+				},
+				output: {
+					default: null,
+					description: "Save the picture here as a PNG (an absolute path; its folder must exist).",
+					type: ["string", "null"],
+				},
+				program: {
+					description: "The program to start (an absolute path).",
+					type: "string",
+				},
+				ui_tree: {
+					default: null,
+					description: "Also save the UI tree of its windows here as JSON, read just before it's closed (an\nabsolute path; its folder must exist). Windows and macOS.",
+					type: ["string", "null"],
+				},
+				wait_secs: {
+					default: null,
+					description: "Seconds to let it start and draw before the picture (default 8, at most 120).",
+					format: "uint64",
+					minimum: 0,
+					type: ["integer", "null"],
+				},
+				working_directory: {
+					default: null,
+					description: "Working folder for the program (an absolute directory). Defaults to its executable's folder.",
+					type: ["string", "null"],
+				},
 			},
-			additionalProperties: true,
+			required: ["program"],
+			title: "CaptureParams",
+			type: "object",
 		},
 	},
 	// Cross-platform application architecture graphs (3)
 	{
 		name: "harmony_app_graph_build",
-		description: "Build a structured architecture & module graph for a HarmonyOS (.hap/.app) package.",
+		description: withDeepSuffix("Build a structured architecture & module graph for a HarmonyOS (.hap/.app) package.", "harmony_app_graph_build"),
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				path: { type: "string", description: "Path to the HarmonyOS package or extracted tree." },
+				inventory: {
+					default: null,
+					description: "core_archive_show evidence (inline or retained). Its recorded path is re-read for the full inventory.",
+				},
+				path: {
+					default: null,
+					description: "Or an absolute path to inventory now. Defaults to the active target when neither is given.",
+					type: ["string", "null"],
+				},
 			},
-			additionalProperties: true,
+			title: "ProjectionParams",
+			type: "object",
 		},
 	},
 	{
 		name: "android_app_graph_build",
-		description: "Build a structured architecture & component graph for an Android (.apk/.aab) package.",
+		description: withDeepSuffix("Build a structured architecture & component graph for an Android (.apk/.aab) package.", "android_app_graph_build"),
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				path: { type: "string", description: "Path to the Android package or extracted tree." },
+				inventory: {
+					default: null,
+					description: "core_archive_show evidence (inline or retained). Its recorded path is re-read for the full inventory.",
+				},
+				path: {
+					default: null,
+					description: "Or an absolute path to inventory now. Defaults to the active target when neither is given.",
+					type: ["string", "null"],
+				},
 			},
-			additionalProperties: true,
+			title: "ProjectionParams",
+			type: "object",
 		},
 	},
 	{
 		name: "apple_app_graph_build",
-		description: "Build a structured architecture & bundle graph for an Apple (.app/.ipa) package.",
+		description: withDeepSuffix("Build a structured architecture & bundle graph for an Apple (.app/.ipa) package.", "apple_app_graph_build"),
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				path: { type: "string", description: "Path to the Apple bundle or extracted tree." },
+				inventory: {
+					default: null,
+					description: "core_archive_show evidence (inline or retained). Its recorded path is re-read for the full inventory.",
+				},
+				path: {
+					default: null,
+					description: "Or an absolute path to inventory now. Defaults to the active target when neither is given.",
+					type: ["string", "null"],
+				},
 			},
-			additionalProperties: true,
+			title: "ProjectionParams",
+			type: "object",
 		},
 	},
 	// Reproduction verification & coverage ledger (7)
 	{
 		name: "web_pixels_compare",
-		description: "Compute pixel/SSIM diff metrics and diff heatmaps between reference and rebuilt screenshots.",
+		description: "Compare two PNG screenshots pixel by pixel with optional common-area SSIM and noise mask.",
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				reference: { type: "string", description: "Reference screenshot path or capture directory." },
-				candidate: { type: "string", description: "Rebuilt screenshot path or capture directory." },
-				output_directory: { type: "string", description: "Directory for diff images and JSON report." },
+				after: {
+					description: "Later PNG.",
+				},
+				before: {
+					description: "Earlier PNG: a web_page_screenshot_take evidence (inline/retained), or inline {base64} / {path}.",
+				},
+				common_area: {
+					default: false,
+					description: "Compare the area both images share (top-left) when their sizes differ, and add a coarse\n`layout_similarity` (0..1, share of 16 px tiles with matching mean colour) and a\n`perceptual_similarity` (0..1, mean SSIM of brightness: edges, text, texture). Use it to\ncompare a rebuild with the original page, whose heights rarely match exactly.",
+					type: "boolean",
+				},
+				ignore: {
+					default: null,
+					description: "With common_area: a noise-<width>.png mask from web_site_capture ({path} or {base64});\nits white squares (parts that change by themselves) are left out of the layout and detail.",
+				},
+				tolerance: {
+					default: 0,
+					description: "Per-channel difference a pixel must exceed to count as changed (0..=255).",
+					format: "uint8",
+					maximum: 255,
+					minimum: 0,
+					type: "integer",
+				},
 			},
-			additionalProperties: true,
+			required: ["before", "after"],
+			title: "CompareScreenshotsParams",
+			type: "object",
 		},
 		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "web_snapshots_compare",
-		description: "Compare DOM/layout/computed-style snapshots between reference and rebuilt pages.",
+		description: withDeepSuffix("Compare two web_page_show captures or two web_walkthrough_record runs.", "web_snapshots_compare"),
 		inputSchema: {
-			type: "object",
-			properties: {
-				reference: { type: "string", description: "Reference snapshot path." },
-				candidate: { type: "string", description: "Rebuilt snapshot path." },
+			$defs: {
+				NormalizationRule: {
+					additionalProperties: false,
+					properties: {
+						match: {
+							description: "The exact text to replace (no patterns).",
+							type: "string",
+						},
+						replacement: { type: "string" },
+						rule_id: { type: "string" },
+					},
+					required: ["rule_id", "match", "replacement"],
+					type: "object",
+				},
 			},
-			additionalProperties: true,
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
+			properties: {
+				after: {
+					description: "The later capture.",
+				},
+				before: {
+					description: "The earlier capture: web_page_show / web_page_watch evidence (inline or retained).",
+				},
+				normalization: {
+					default: [],
+					description: "Exact-literal replacements applied to every text value of both sides before comparing, in\nrule_id order (at most 100), so volatile values such as build ids don't count as changes.",
+					items: { $ref: "#/$defs/NormalizationRule" },
+					type: "array",
+				},
+			},
+			required: ["before", "after"],
+			title: "CompareCapturesParams",
+			type: "object",
 		},
 		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "web_walkthrough_check",
-		description: "Replay a recorded interactive walkthrough against the rebuilt app to verify Track B interactive behavior parity.",
+		description: "Validate a web_walkthrough_record script without launching a browser.",
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				recording: { type: "string", description: "Walkthrough recording file." },
-				url: { type: "string", description: "Target URL of the rebuilt app." },
+				script: {
+					description: "What you'd pass to web_walkthrough_record, or only its list of actions.",
+				},
 			},
-			additionalProperties: true,
+			required: ["script"],
+			title: "WalkthroughCheckParams",
+			type: "object",
 		},
 		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "runtime_captures_compare",
-		description: "Compare two runtime capture sets (traces, network outlines, state transitions) between reference and rebuild.",
+		description: "Compare two runtime_walkthrough_record evidence records dimension by dimension.",
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				reference: { type: "string", description: "Reference capture directory or JSON." },
-				candidate: { type: "string", description: "Candidate capture directory or JSON." },
+				left: {
+					anyOf: [{ type: "string" }, { type: "object" }],
+					description: "The first run: runtime_walkthrough_record evidence (inline, {\"kind\":\"saved\",…} or a bare id).",
+				},
+				right: {
+					anyOf: [{ type: "string" }, { type: "object" }],
+					description: "The second run, in the same forms.",
+				},
 			},
-			additionalProperties: true,
+			required: ["left", "right"],
+			title: "CompareParams",
+			type: "object",
 		},
 		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "app_ledger_build",
-		description: "Build a structured feature/requirement parity ledger linking reference behaviors to rebuilt artifacts and evidence.",
+		description: withDeepSuffix("Derive a structured feature/requirement parity ledger from an application graph and manifest bindings.", "app_ledger_build"),
 		inputSchema: {
-			type: "object",
-			properties: {
-				path: { type: "string", description: "Project or target directory." },
+			$defs: {
+				BindingParam: {
+					additionalProperties: false,
+					properties: {
+						cases: {
+							items: { $ref: "#/$defs/CaseParam" },
+							type: "array",
+						},
+						expectation_id: { type: "string" },
+						owner: { $ref: "#/$defs/OwnerParam" },
+						parser_type: {
+							default: null,
+							type: ["string", "null"],
+						},
+						verifier: {
+							anyOf: [{ $ref: "#/$defs/VerifierParam" }, { type: "null" }],
+						},
+					},
+					required: ["expectation_id", "owner"],
+					type: "object",
+				},
+				CaseParam: {
+					additionalProperties: false,
+					properties: {
+						evidence_id: {
+							description: "Evidence id proving this case.",
+							type: "string",
+						},
+						kind: {
+							description: "works, refuses, bad-input, cancel or shutdown.",
+							type: "string",
+						},
+						strength: {
+							description: "unit-test, module-test, network-test, page-test, built-app, native-call, live-run or outside-check.",
+							type: "string",
+						},
+					},
+					required: ["kind", "evidence_id", "strength"],
+					type: "object",
+				},
+				ManifestParam: {
+					additionalProperties: false,
+					properties: {
+						bindings: {
+							items: { $ref: "#/$defs/BindingParam" },
+							type: "array",
+						},
+					},
+					type: "object",
+				},
+				OwnerParam: {
+					additionalProperties: false,
+					properties: {
+						impl_sha256: {
+							default: null,
+							type: ["string", "null"],
+						},
+						module_path: { type: "string" },
+						symbol: { type: "string" },
+					},
+					required: ["module_path", "symbol"],
+					type: "object",
+				},
+				ReviewParam: {
+					additionalProperties: false,
+					properties: {
+						decision: {
+							description: "required, skipped or waiting.",
+							type: "string",
+						},
+						expectation_id: { type: "string" },
+						reason: {
+							default: null,
+							type: ["string", "null"],
+						},
+					},
+					required: ["expectation_id", "decision"],
+					type: "object",
+				},
+				VerifierParam: {
+					additionalProperties: false,
+					properties: {
+						command: { type: "string" },
+						expectation_ids: {
+							description: "Expectations this verifier checks.",
+							items: { type: "string" },
+							type: "array",
+						},
+						nondeterminism: {
+							default: null,
+							type: ["string", "null"],
+						},
+						result_evidence: { type: "string" },
+						status: {
+							description: "pass or fail.",
+							type: "string",
+						},
+						strength: { type: "string" },
+					},
+					required: ["command", "strength", "status", "result_evidence", "expectation_ids"],
+					type: "object",
+				},
 			},
-			additionalProperties: true,
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
+			properties: {
+				application: {
+					description: "js_app_map evidence or an absolute path to analyse.",
+				},
+				manifest: {
+					$ref: "#/$defs/ManifestParam",
+					description: "How the rebuild binds expectations to owners, cases and verifiers.",
+				},
+				reviewed_expectations: {
+					description: "Expectations reviewed as out of scope or blocked.",
+					items: { $ref: "#/$defs/ReviewParam" },
+					type: "array",
+				},
+			},
+			required: ["application"],
+			title: "LedgerParams",
+			type: "object",
 		},
 		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "app_coverage_evaluate",
-		description: "Evaluate coverage percentage and remaining gaps against an app parity ledger.",
+		description: withDeepSuffix("Evaluate coverage percentage and remaining gaps against an app_ledger_build ledger.", "app_coverage_evaluate"),
 		inputSchema: {
-			type: "object",
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
 			properties: {
-				path: { type: "string", description: "Path to ledger or project." },
+				ledger: {
+					description: "app_ledger_build evidence (inline or retained).",
+				},
 			},
-			additionalProperties: true,
+			required: ["ledger"],
+			title: "CoverageParams",
+			type: "object",
 		},
 		_meta: WORKBENCH_INLINE_META,
 	},
 	{
 		name: "app_rebuild_claim_check",
-		description: "Audit verification claims against real recorded evidence (never spawns external agents).",
+		description: withDeepSuffix("Audit reconstruction claims against real recorded evidence (never spawns external agents).", "app_rebuild_claim_check"),
 		inputSchema: {
-			type: "object",
-			properties: {
-				path: { type: "string", description: "Path to verification ledger or claim document." },
+			$defs: {
+				Expectation: {
+					additionalProperties: false,
+					properties: {
+						description: { type: "string" },
+						evidence_ids: {
+							default: [],
+							items: { type: "string" },
+							type: "array",
+						},
+					},
+					required: ["description"],
+					type: "object",
+				},
+				Specification: {
+					additionalProperties: false,
+					properties: {
+						expectations: {
+							description: "Each expectation must be backed by evidence that exists and is intact.",
+							items: { $ref: "#/$defs/Expectation" },
+							type: "array",
+						},
+						goal: {
+							description: "What is claimed to have been reconstructed.",
+							type: "string",
+						},
+					},
+					required: ["goal", "expectations"],
+					type: "object",
+				},
 			},
-			additionalProperties: true,
+			$schema: "https://json-schema.org/draft/2020-12/schema",
+			additionalProperties: false,
+			properties: {
+				specification: {
+					$ref: "#/$defs/Specification",
+				},
+			},
+			required: ["specification"],
+			title: "VerifyParams",
+			type: "object",
 		},
 		_meta: WORKBENCH_INLINE_META,
 	},
-	// Bridge-native status & MCP Apps tools
+	// Bridge-native status, mode switch & MCP Apps tools
 	{
 		name: "re_craft_bootstrap_status",
 		description: "Check RE & Craft Studio initialization status, resolved craft-anything-cli path, optional RE backends, and Clean-Room/Deep mode.",
@@ -307,6 +850,18 @@ const ALLOWED_TOOL_DEFS = [
 			additionalProperties: false,
 		},
 		_meta: INLINE_DOCTOR_META,
+	},
+	{
+		name: "re_craft_set_mode",
+		description: "Switch Craft Anything analysis mode. Only call after the user explicitly agreed to Deep mode.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				mode: { type: "string", enum: ["clean-room", "deep"] },
+			},
+			required: ["mode"],
+			additionalProperties: false,
+		},
 	},
 	{
 		name: "re_craft_open_workbench",
@@ -381,7 +936,6 @@ const ALLOWED_TOOL_DEFS = [
 ];
 
 const ALLOWLIST_SET = new Set(ALLOWED_TOOL_DEFS.map((t) => t.name));
-const DEEP_MODE_TOOLS = new Set(["harmony_app_graph_build", "android_app_graph_build", "apple_app_graph_build"]);
 const FORBIDDEN_REBUILD_RE = /^rebuild[_-]/i;
 
 function getStudioHome() {
@@ -508,43 +1062,67 @@ function replyError(id, code, message, data) {
 	writeMessage({ jsonrpc: "2.0", id, error: err });
 }
 
+function appendStderrTail(current, chunk) {
+	const combined = current + String(chunk ?? "");
+	if (combined.length <= MAX_STDERR_BYTES) return combined;
+	return combined.slice(combined.length - MAX_STDERR_BYTES);
+}
+
 /**
- * Lazy child-process proxy for `craft-anything-cli mcp --all-tools`.
- * Ensures stateful stand-in & browser sessions remain alive across calls while
- * exposing strictly the allowlisted tools.
+ * Isolated upstream `craft-anything-cli` stdio MCP session.
+ * Every session owns its own child process, `pending` map, readline interface,
+ * and stderr ring buffer so disposing a stale session can never reject a new one.
  */
-class CraftChildProxy {
-	constructor() {
-		this.proc = null;
-		this.cliPath = null;
-		this.deep = false;
-		this.nextId = 1;
-		this.pending = new Map();
-		this.readyPromise = null;
-		this.upstreamTools = null;
-	}
-
-	async ensureStarted(cliPath, needDeep = false) {
-		if (this.proc && !this.proc.killed && this.cliPath === cliPath && (!needDeep || this.deep)) {
-			return this.readyPromise;
-		}
-		this.dispose();
+class UpstreamSession {
+	constructor(cliPath, mode) {
 		this.cliPath = cliPath;
-		this.deep = needDeep;
-		this.readyPromise = this._spawnAndHandshake(cliPath, needDeep);
-		return this.readyPromise;
+		this.mode = mode === "deep" ? "deep" : "clean-room";
+		this.proc = null;
+		this.rl = null;
+		this.pending = new Map();
+		this.nextId = 1;
+		this.ready = null;
+		this.upstreamTools = null;
+		this.stderrTail = "";
+		this.disposed = false;
 	}
 
-	_spawnAndHandshake(cliPath, needDeep) {
-		return new Promise((res, rej) => {
-			const args = [needDeep ? "--deep" : "--clean-room", "mcp", "--all-tools"];
-			const proc = spawn(cliPath, args, {
+	isAlive() {
+		return !this.disposed && this.proc !== null && this.proc.exitCode === null && !this.proc.killed;
+	}
+
+	start() {
+		if (this.ready) return this.ready;
+		this.ready = new Promise((res, rej) => {
+			let settled = false;
+			const settleOk = () => {
+				if (settled) return;
+				settled = true;
+				res(this);
+			};
+			const settleErr = (err) => {
+				if (settled) return;
+				settled = true;
+				rej(err);
+			};
+
+			const cliArgs = [this.mode === "deep" ? "--deep" : "--clean-room", "mcp", "--all-tools"];
+			const isJsFixture = /\.(mjs|js)$/i.test(this.cliPath);
+			const cmd = isJsFixture ? process.execPath : this.cliPath;
+			const args = isJsFixture ? [this.cliPath, ...cliArgs] : cliArgs;
+
+			const proc = spawn(cmd, args, {
 				stdio: ["pipe", "pipe", "pipe"],
 				windowsHide: true,
 			});
 			this.proc = proc;
 
+			proc.stderr?.on("data", (chunk) => {
+				this.stderrTail = appendStderrTail(this.stderrTail, chunk);
+			});
+
 			const rl = createInterface({ input: proc.stdout, crlfDelay: Infinity });
+			this.rl = rl;
 			rl.on("line", (line) => {
 				const trimmed = line.trim();
 				if (!trimmed) return;
@@ -558,29 +1136,42 @@ class CraftChildProxy {
 					const entry = this.pending.get(msg.id);
 					this.pending.delete(msg.id);
 					clearTimeout(entry.timer);
-					if (msg.error) entry.reject(Object.assign(new Error(msg.error.message || "Upstream MCP error"), { rpcError: msg.error }));
-					else entry.resolve(msg.result);
+					if (msg.error) {
+						entry.reject(Object.assign(new Error(msg.error.message || "Upstream MCP error"), { rpcError: msg.error }));
+					} else {
+						entry.resolve(msg.result);
+					}
 				}
 			});
 
-			proc.on("exit", (code) => {
+			proc.on("exit", (code, signal) => {
+				const reason = this.disposed
+					? `craft-anything-cli session disposed (${this.mode})`
+					: `craft-anything-cli exited unexpectedly (code ${code}${signal ? `, signal ${signal}` : ""})`;
+				const err = new Error(reason);
 				for (const [, entry] of this.pending) {
 					clearTimeout(entry.timer);
-					entry.reject(new Error(`craft-anything-cli exited unexpectedly (code ${code})`));
+					entry.reject(err);
 				}
 				this.pending.clear();
 				if (this.proc === proc) this.proc = null;
+				settleErr(err);
 			});
 
 			proc.on("error", (err) => {
-				rej(err);
+				this.dispose();
+				settleErr(err);
 			});
 
-			this.request("initialize", {
-				protocolVersion: "2025-03-26",
-				capabilities: {},
-				clientInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-			}, 15000)
+			this.request(
+				"initialize",
+				{
+					protocolVersion: "2025-03-26",
+					capabilities: {},
+					clientInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+				},
+				15000,
+			)
 				.then(async () => {
 					this._notify("notifications/initialized", {});
 					try {
@@ -589,25 +1180,26 @@ class CraftChildProxy {
 							this.upstreamTools = new Map(list.tools.map((t) => [t.name, t]));
 						}
 					} catch {
-						// Non-fatal: built-in tool schemas remain available.
+						// Non-fatal: built-in upstream 0.7.0 schemas remain available.
 					}
-					res();
+					settleOk();
 				})
 				.catch((err) => {
 					this.dispose();
-					rej(err);
+					settleErr(err);
 				});
 		});
+		return this.ready;
 	}
 
 	_notify(method, params) {
-		if (!this.proc?.stdin?.writable) return;
+		if (this.disposed || !this.proc?.stdin?.writable) return;
 		this.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
 	}
 
 	request(method, params, timeoutMs = 120000) {
 		return new Promise((res, rej) => {
-			if (!this.proc?.stdin?.writable) {
+			if (this.disposed || !this.proc?.stdin?.writable) {
 				rej(new Error("Upstream craft-anything-cli stdio is not open."));
 				return;
 			}
@@ -621,45 +1213,177 @@ class CraftChildProxy {
 		});
 	}
 
+	getStderrTail(limit = ERROR_STDERR_TAIL_CHARS) {
+		if (this.stderrTail.length <= limit) return this.stderrTail;
+		return this.stderrTail.slice(this.stderrTail.length - limit);
+	}
+
 	dispose() {
-		if (this.proc) {
+		if (this.disposed) return;
+		this.disposed = true;
+		const proc = this.proc;
+		const rl = this.rl;
+		this.proc = null;
+		this.rl = null;
+		const err = new Error(`craft-anything-cli session disposed (${this.mode})`);
+		for (const [, entry] of this.pending) {
+			clearTimeout(entry.timer);
+			entry.reject(err);
+		}
+		this.pending.clear();
+		if (rl) {
 			try {
-				this.proc.kill();
+				rl.close();
 			} catch {
 				// Ignore cleanup errors.
 			}
-			this.proc = null;
+		}
+		if (proc) {
+			try {
+				proc.kill();
+			} catch {
+				// Ignore cleanup errors.
+			}
 		}
 		this.upstreamTools = null;
-		this.readyPromise = null;
 	}
 }
 
-const proxy = new CraftChildProxy();
+/**
+ * Owns at most one live `UpstreamSession`, switching cleanly on mode/CLI changes.
+ */
+class ProxyManager {
+	constructor() {
+		this.current = null;
+		this.lastStartedMode = null;
+	}
+
+	async get(cliPath, mode) {
+		const normalizedMode = mode === "deep" ? "deep" : "clean-room";
+		if (this.current && this.current.isAlive() && this.current.cliPath === cliPath && this.current.mode === normalizedMode) {
+			await this.current.ready;
+			return { session: this.current, restarted: false };
+		}
+		const prev = this.current;
+		const restarted = Boolean((prev && prev.mode !== normalizedMode) || (this.lastStartedMode && this.lastStartedMode !== normalizedMode));
+		if (prev) {
+			this.current = null;
+			prev.dispose();
+		}
+		const session = new UpstreamSession(cliPath, normalizedMode);
+		this.current = session;
+		try {
+			await session.start();
+			this.lastStartedMode = normalizedMode;
+			return { session, restarted };
+		} catch (err) {
+			if (this.current === session) this.current = null;
+			session.dispose();
+			throw Object.assign(err instanceof Error ? err : new Error(String(err)), {
+				stderrTail: session.getStderrTail(),
+				mode: normalizedMode,
+			});
+		}
+	}
+
+	disposeIfModeDiffers(nextMode) {
+		const normalized = nextMode === "deep" ? "deep" : "clean-room";
+		if (this.current && this.current.mode !== normalized) {
+			const prev = this.current;
+			this.current = null;
+			prev.dispose();
+		}
+	}
+
+	getUpstreamTools() {
+		return this.current?.isAlive() ? this.current.upstreamTools : null;
+	}
+
+	dispose() {
+		if (!this.current) return;
+		const prev = this.current;
+		this.current = null;
+		prev.dispose();
+	}
+}
+
+const proxyManager = new ProxyManager();
 
 function getMergedToolsList() {
 	const stripUiMeta = (def) => {
 		if (!IS_MUSEPI_CLIENT) return def;
 		// MusePi already mounts native Cordis UI (panel.tab.re-craft, tool-view.tsx, mode-pill.tsx).
-		// Strip MCP Apps _meta.ui so ContextPanel.tsx doesn't auto-project 8+ duplicate right-panel tabs.
+		// Strip MCP Apps _meta.ui so ContextPanel.tsx doesn't auto-project duplicate right-panel tabs.
+		// Keep `re_craft_set_mode` visible so the model can switch modes after user consent.
 		if (def.name === "re_craft_file_viewer" || def.name.startsWith("re_craft_ui_") || def.name === "re_craft_open_workbench") {
 			return null;
 		}
 		const { _meta, ...rest } = def;
 		return rest;
 	};
+	const upstreamTools = proxyManager.getUpstreamTools();
 	const base = ALLOWED_TOOL_DEFS.map(stripUiMeta).filter(Boolean);
-	if (!proxy.upstreamTools) return base;
+	if (!upstreamTools) return base;
 	return base.map((def) => {
 		if (def.name.startsWith("re_craft_")) return def;
-		const up = proxy.upstreamTools.get(def.name);
+		const up = upstreamTools.get(def.name);
 		if (!up) return def;
 		return {
 			name: def.name,
-			description: up.description || def.description,
+			description: withDeepSuffix(up.description || def.description, def.name),
 			inputSchema: up.inputSchema || def.inputSchema,
 			...(def._meta ? { _meta: def._meta } : {}),
 		};
+	});
+}
+
+function runBootstrapAsync(mode) {
+	return new Promise((res) => {
+		const runMode = mode === "auto" ? "--auto" : "--check";
+		const script = resolve(SCRIPT_DIR, "bootstrap-deps.mjs");
+		const proc = spawn(process.execPath, [script, runMode, "--json", "--skip-rea-probe"], {
+			stdio: ["ignore", "pipe", "pipe"],
+			windowsHide: true,
+		});
+		let stdout = "";
+		let stderr = "";
+		let timedOut = false;
+		const timer = setTimeout(() => {
+			timedOut = true;
+			try {
+				proc.kill();
+			} catch {
+				// Ignore kill failures.
+			}
+		}, 180000);
+
+		proc.stdout?.on("data", (chunk) => {
+			stdout += String(chunk);
+		});
+		proc.stderr?.on("data", (chunk) => {
+			stderr += String(chunk);
+		});
+		proc.on("error", (err) => {
+			clearTimeout(timer);
+			res({ status: -1, stdout: stdout.trim(), stderr: `${stderr}\n${err?.message ?? err}`.trim() });
+		});
+		proc.on("close", (code) => {
+			clearTimeout(timer);
+			if (timedOut) {
+				res({ status: -1, stdout: stdout.trim(), stderr: `${stderr}\nbootstrap-deps.mjs timed out after 180000ms`.trim() });
+				return;
+			}
+			res({ status: code ?? -1, stdout: stdout.trim(), stderr: stderr.trim() });
+		});
+	});
+}
+
+function handleSetMode(id, args) {
+	const mode = setAnalysisMode(args.mode);
+	proxyManager.disposeIfModeDiffers(mode);
+	reply(id, {
+		content: [{ type: "text", text: `Analysis mode set to ${mode}` }],
+		structuredContent: { mode },
 	});
 }
 
@@ -727,29 +1451,34 @@ async function handleToolsCall(id, params) {
 		return;
 	}
 
-	if (name === "re_craft_ui_set_mode") {
-		const mode = setAnalysisMode(args.mode);
-		reply(id, {
-			content: [{ type: "text", text: `Analysis mode set to ${mode}` }],
-			structuredContent: { mode },
-		});
+	if (name === "re_craft_set_mode" || name === "re_craft_ui_set_mode") {
+		handleSetMode(id, args);
 		return;
 	}
 
 	if (name === "re_craft_ui_run_bootstrap") {
-		const runMode = args.mode === "auto" ? "--auto" : "--check";
-		const script = resolve(SCRIPT_DIR, "bootstrap-deps.mjs");
-		const res = spawnSync(process.execPath, [script, runMode, "--json", "--skip-rea-probe"], {
-			encoding: "utf8",
-			timeout: 180000,
-			windowsHide: true,
-		});
+		const res = await runBootstrapAsync(args.mode);
 		const out = (res.stdout || res.stderr || "").trim();
 		const status = bootstrapStatusPayload();
 		reply(id, {
 			isError: res.status !== 0,
 			content: [{ type: "text", text: out || JSON.stringify(status, null, 2) }],
 			structuredContent: status,
+		});
+		return;
+	}
+
+	const currentMode = getAnalysisMode();
+	if (currentMode === "clean-room" && DEEP_ONLY_TOOLS.has(name)) {
+		const payload = {
+			status: "needs_deep_mode",
+			tool: name,
+			currentMode: "clean-room",
+			message: `${name} reads inside the target and needs Deep mode. Ask the user for consent, then call re_craft_set_mode {mode:"deep"} (or the user toggles the Clean/Deep pill in MusePi or the doctor card in Antigravity), then retry. Switching restarts the upstream session; reopen targets with core_target_open.`,
+		};
+		reply(id, {
+			isError: true,
+			content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
 		});
 		return;
 	}
@@ -772,12 +1501,27 @@ async function handleToolsCall(id, params) {
 		return;
 	}
 
-	const needDeep = DEEP_MODE_TOOLS.has(name);
+	let activeSession = null;
 	try {
-		await proxy.ensureStarted(craft.path, needDeep);
-		const result = await proxy.request("tools/call", { name, arguments: args }, 180000);
+		const { session, restarted } = await proxyManager.get(craft.path, currentMode);
+		activeSession = session;
+		const result = await session.request("tools/call", { name, arguments: args }, 180000);
+		if (restarted) {
+			const note = {
+				type: "text",
+				text: `[re-craft] Upstream Craft Anything session restarted in ${currentMode} mode; previously opened targets must be reopened with core_target_open.`,
+			};
+			if (result && typeof result === "object") {
+				const content = Array.isArray(result.content) ? [...result.content, note] : [note];
+				reply(id, { ...result, content });
+			} else {
+				reply(id, { content: [note] });
+			}
+			return;
+		}
 		reply(id, result);
 	} catch (err) {
+		const stderrTail = activeSession ? activeSession.getStderrTail() : (err?.stderrTail ?? "");
 		reply(id, {
 			isError: true,
 			content: [
@@ -787,8 +1531,10 @@ async function handleToolsCall(id, params) {
 						{
 							status: "bridge_error",
 							tool: name,
+							mode: currentMode,
 							craftAnythingCliPath: craft.path,
 							error: err?.message ?? String(err),
+							stderrTail,
 						},
 						null,
 						2,
@@ -820,7 +1566,7 @@ async function handleRequest(msg) {
 				version: SERVER_VERSION,
 			},
 			instructions:
-				"Trimmed Craft Anything bridge + MCP Apps UI for RE & Craft Studio. Exposes clean-room capture/stand-in, app-graph, verification ledger tools, doctor card, and Workbench UI (never rebuild_*). Pair with REA for deep reverse engineering.",
+				"Trimmed Craft Anything bridge + MCP Apps UI for RE & Craft Studio. Exposes core target tools, clean-room capture/stand-in, app-graph, verification ledger tools, mode switching (`re_craft_set_mode`), doctor card, and Workbench UI (never rebuild_*). Pair with REA for deep reverse engineering.",
 		});
 		return;
 	}
@@ -849,7 +1595,7 @@ async function handleRequest(msg) {
 
 	if (method === "resources/read") {
 		if (IS_MUSEPI_CLIENT) {
-			replyError(id, -32002, `UI resources disabled for MusePi client (native Cordis UI active).`);
+			replyError(id, -32002, "UI resources disabled for MusePi client (native Cordis UI active).");
 			return;
 		}
 		const uri = params?.uri;
@@ -889,14 +1635,14 @@ rl.on("line", (line) => {
 });
 
 process.on("SIGINT", () => {
-	proxy.dispose();
+	proxyManager.dispose();
 	process.exit(0);
 });
 process.on("SIGTERM", () => {
-	proxy.dispose();
+	proxyManager.dispose();
 	process.exit(0);
 });
 rl.on("close", () => {
-	proxy.dispose();
+	proxyManager.dispose();
 	process.exit(0);
 });

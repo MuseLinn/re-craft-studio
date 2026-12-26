@@ -37,6 +37,8 @@ Before starting analysis, verify environment readiness if `~/.re-craft-studio/co
 
 Load only the reference manual matching the target type.
 
+Craft deep-only tools (app graphs, stand-in, snapshots, ledger/coverage/claim checks) require Deep mode: open the target with `core_target_open` first; on `needs_deep_mode` ask the user, then `re_craft_set_mode`.
+
 ## Investigation Workflow
 
 1. **Identify & Scope**: Resolve the exact target path/URL/binary and SHA-256 identity. Never guess with an example app. Create a concise target slug (lowercase kebab-case).

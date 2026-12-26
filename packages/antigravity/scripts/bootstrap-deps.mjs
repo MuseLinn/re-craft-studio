@@ -38,7 +38,6 @@ const CRAFT_REPO = "storytold/craft-anything";
 const MIN_RUST_VERSION = [1, 97, 0];
 const DEFAULT_LOCAL_CRAFT_SOURCES = [
 	process.env.CRAFT_ANYTHING_SOURCE,
-	platform() === "win32" ? "D:\\Projects\\Agents\\references\\craft-anything" : null,
 	join(homedir(), "Projects", "craft-anything"),
 	join(homedir(), "src", "craft-anything"),
 ].filter(Boolean);
@@ -587,20 +586,25 @@ async function main() {
 			executed: false,
 		};
 		if (!existing && args.yes && commands.length > 0) {
-			const chosen = commands[0];
-			log(`Running user-confirmed install command: ${chosen}`);
-			const res = runCmd(chosen, [], { shell: true, timeout: 600000 });
-			payload.executed = true;
-			payload.commandRun = chosen;
-			payload.installExitCode = res.status;
-			payload.installOk = res.ok;
-			payload.outputTail = (res.stdout || res.stderr).slice(-800);
-			if (res.ok) {
-				const newPath = findInPath(engine === "frida" ? "frida" : engine === "ghidra" ? "ghidraRun" : engine);
-				if (newPath) {
-					const cfg = readConfig() ?? {};
-					writeConfig({ optionalEngines: { ...(cfg.optionalEngines ?? {}), [engine]: newPath } });
-					payload.installedPath = newPath;
+			const chosen = commands.find((cmd) => !cmd.trimStart().startsWith("sudo ") && !cmd.includes(" #"));
+			if (!chosen) {
+				payload.executed = false;
+				payload.reason = "manual_install_required";
+			} else {
+				log(`Running user-confirmed install command: ${chosen}`);
+				const res = runCmd(chosen, [], { shell: true, timeout: 600000 });
+				payload.executed = true;
+				payload.commandRun = chosen;
+				payload.installExitCode = res.status;
+				payload.installOk = res.ok;
+				payload.outputTail = (res.stdout || res.stderr).slice(-800);
+				if (res.ok) {
+					const newPath = findInPath(engine === "frida" ? "frida" : engine === "ghidra" ? "ghidraRun" : engine);
+					if (newPath) {
+						const cfg = readConfig() ?? {};
+						writeConfig({ optionalEngines: { ...(cfg.optionalEngines ?? {}), [engine]: newPath } });
+						payload.installedPath = newPath;
+					}
 				}
 			}
 		}

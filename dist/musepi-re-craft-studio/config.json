@@ -1,0 +1,26 @@
+{
+  "fields": [
+    {
+      "key": "reCraftStudio.defaultDepth",
+      "type": "select",
+      "options": [
+        "auto-tiered",
+        "clean-room-only",
+        "deep-first"
+      ],
+      "default": "auto-tiered",
+      "restart": "session"
+    },
+    {
+      "key": "reCraftStudio.craftAnythingCliPath",
+      "type": "string",
+      "restart": "session"
+    },
+    {
+      "key": "reCraftStudio.autoBootstrapOnFirstUse",
+      "type": "boolean",
+      "default": true,
+      "restart": "session"
+    }
+  ]
+}
