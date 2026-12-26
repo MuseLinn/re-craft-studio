@@ -284,7 +284,7 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 		moduleUrl: "./ui/re-craft-panel.tsx",
 		label: "逆向复现",
 		order: 35,
-		availability: "on-demand",
+		availability: "always",
 	});
 
 	ctx.slots.register({

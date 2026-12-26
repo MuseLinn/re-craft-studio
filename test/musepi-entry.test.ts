@@ -10,7 +10,7 @@ function createStubCtx() {
 	const promptSections: Array<{ name: string; order: number; text: string | (() => string) }> = [];
 	const tools: string[] = [];
 	const commands: string[] = [];
-	const slots: string[] = [];
+	const slots: Array<{ slot: string; availability?: string }> = [];
 	const rpcs: string[] = [];
 
 	const ctx = {
@@ -36,8 +36,8 @@ function createStubCtx() {
 			},
 		},
 		slots: {
-			register(slot: { slot: string }) {
-				slots.push(slot.slot);
+			register(slot: { slot: string; availability?: string }) {
+				slots.push(slot);
 			},
 		},
 		rpc: {
@@ -60,6 +60,8 @@ test("MusePi Track A entry registers settings under tools tab and reads full con
 	for (const s of stub.settings) {
 		expect(s.ui?.tab).toBe("tools");
 	}
+	const panelSlot = stub.slots.find((s) => s.slot === "panel.tab.re-craft");
+	expect(panelSlot?.availability).toBe("always");
 	expect(stub.promptSections.length).toBe(1);
 	const section = stub.promptSections[0]!;
 	const rendered = typeof section.text === "function" ? section.text() : section.text;
