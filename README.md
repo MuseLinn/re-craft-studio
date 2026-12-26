@@ -11,8 +11,10 @@
 ```text
 re-craft-studio/
 ├── core/                               # 双端 100% 共享核心资产
+│   ├── agents/{reverse-investigator,ui-interaction-extractor,fidelity-auditor}.md
 │   ├── assets/logo.svg
-│   ├── scripts/{bootstrap-deps,craft-bridge-mcp,doctor,pre-tool-guard}.mjs
+│   ├── rules/{AGENTS,clean-room-and-evidence}.md
+│   ├── scripts/{bootstrap-deps,craft-bridge-mcp,doctor,pre-tool-guard,workspace-state}.mjs
 │   └── skills/{re-setup,re-investigate,craft-reproduce,craft-verify}/
 ├── packages/
 │   ├── antigravity/                    # 纯 Antigravity 原生包源码
@@ -33,7 +35,7 @@ re-craft-studio/
 
 ![Antigravity Doctor Card](docs/assets/agy-doctor-card-dark.png)
 
-### MusePi（原生 Track A 右侧面板 · 浅色 / 深色 + Composer 模式胶囊）
+### MusePi（原生 Track A 右侧面板 · 浅色 / 深色）
 
 | 浅色主题 | 深色主题 |
 | --- | --- |
@@ -46,7 +48,7 @@ re-craft-studio/
 > `agy plugin install` 目前支持本地目录或 `plugin@marketplace`（`agy plugin validate` 额外支持 GitHub URL / `.zip`）。
 
 ```powershell
-# 克隆后安装（或下载 Release 中的 antigravity-re-craft-studio-1.2.3.zip 解压）
+# 克隆后安装（或下载 Release 中的 antigravity-re-craft-studio-1.2.4.zip 解压）
 git clone https://github.com/MuseLinn/re-craft-studio.git
 agy plugin validate --strict ./re-craft-studio/dist/antigravity-re-craft-studio
 agy plugin install ./re-craft-studio/dist/antigravity-re-craft-studio
@@ -64,7 +66,7 @@ agy plugin validate --strict https://github.com/MuseLinn/re-craft-studio/tree/ma
 musepi plugin install musepi-re-craft-studio
 
 # 方式 B：从 GitHub Release tarball 安装
-musepi plugin install https://github.com/MuseLinn/re-craft-studio/releases/download/v1.2.3/musepi-re-craft-studio-1.2.3.tgz
+musepi plugin install https://github.com/MuseLinn/re-craft-studio/releases/download/v1.2.4/musepi-re-craft-studio-1.2.4.tgz
 
 # 方式 C：克隆后本地复制安装（或 GUI 设置 → 插件 → 本地路径/拖入文件夹）
 musepi plugin install ./re-craft-studio/dist/musepi-re-craft-studio

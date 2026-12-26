@@ -1,6 +1,6 @@
 {
   "name": "musepi-re-craft-studio",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "type": "module",
   "license": "Apache-2.0",
   "homepage": "https://github.com/MuseLinn/re-craft-studio",
@@ -19,6 +19,8 @@
     "shared",
     "scripts",
     "skills",
+    "agents",
+    "rules",
     "assets",
     "config.json",
     "plugin.json",
@@ -29,6 +31,21 @@
     "label": "RE & Craft Studio",
     "description": "全栈逆向取证与高保真参考复现工作台（REA + Craft Anything 协同，零依赖首次自动安装配置）。",
     "icon": "assets/logo.svg",
+    "suggestedPrompts": [
+      "以净室模式提取这个网页的三视口布局、光感 Token 与交互状态树，并按当前项目技术栈高保真复现",
+      "只读深度逆向分析指定二进制/Electron/移动端包的核心特性，在 .agents/re-craft/ 输出带地址与符号锚点的 evidence.md",
+      "将参考算法与交互流程按净室规范等价重构到当前仓库，并执行像素、交互状态与黄金样本三轨对比验收"
+    ],
+    "fileViewers": [
+      {
+        "extensions": [
+          ".recraft.json",
+          ".cany"
+        ],
+        "label": "逆向复现工作台",
+        "panelSlot": "panel.tab.re-craft"
+      }
+    ],
     "extensions": [
       "./src/index.ts"
     ],

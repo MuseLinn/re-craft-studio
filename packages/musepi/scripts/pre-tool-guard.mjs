@@ -12,6 +12,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const FORBIDDEN_REBUILD_TOOL_RE = /(?:^|[:/_.-])rebuild[_-](?:start|run|resume|stop|cancel|dispatch|spawn|agent|worker|queue|retry|execute)(?:$|[^a-zA-Z0-9])/i;
 const FORBIDDEN_REBUILD_CLI_RE = /\bcraft-anything(?:-cli)?(?:\.exe)?\b[^\n]*\brebuild\b(?!\s+--help|\s+-h)/i;
@@ -71,9 +72,9 @@ function extractTargetPaths(toolName, args) {
 	return found;
 }
 
-function checkPayload(payload) {
+export function checkPayload(payload) {
 	const toolCall = payload?.toolCall ?? payload?.tool_call ?? payload;
-	const toolName = String(toolCall?.name ?? toolCall?.tool_name ?? payload?.tool_name ?? "");
+	const toolName = String(toolCall?.name ?? toolCall?.toolName ?? toolCall?.tool_name ?? payload?.toolName ?? payload?.tool_name ?? "");
 	const args = toolCall?.args ?? toolCall?.input ?? toolCall?.arguments ?? payload?.tool_input ?? {};
 
 	// 1. Block rebuild_* MCP tool invocations (including lazy call_mcp_tool wrappers).
@@ -162,16 +163,19 @@ function checkPayload(payload) {
 	return { decision: "allow" };
 }
 
-const raw = readStdin();
-if (!raw) {
-	respond("allow");
-}
+const isMainModule = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMainModule) {
+	const raw = readStdin();
+	if (!raw) {
+		respond("allow");
+	}
 
-try {
-	const payload = JSON.parse(raw);
-	const result = checkPayload(payload);
-	respond(result.decision, result.reason);
-} catch {
-	// Never wedge the agent loop on unexpected stdin payloads.
-	respond("allow");
+	try {
+		const payload = JSON.parse(raw);
+		const result = checkPayload(payload);
+		respond(result.decision, result.reason);
+	} catch {
+		// Never wedge the agent loop on unexpected stdin payloads.
+		respond("allow");
+	}
 }

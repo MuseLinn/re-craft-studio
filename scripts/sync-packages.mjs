@@ -107,10 +107,10 @@ function main() {
 	assertHtmlSafety(WORKBENCH_OUT, { forbidFakeMetrics: true });
 	assertHtmlSafety(DOCTOR_CARD);
 
-	syncCoreInto(AGY_PKG, "packages/antigravity", ["assets", "scripts", "skills", "ui"]);
+	syncCoreInto(AGY_PKG, "packages/antigravity", ["assets", "scripts", "skills", "ui", "agents", "rules"]);
 	const agyPkgTemplate = join(AGY_PKG, "ui", "workbench.template.html");
 	if (existsSync(agyPkgTemplate)) rmSync(agyPkgTemplate, { force: true });
-	syncCoreInto(MUSEPI_PKG, "packages/musepi", ["assets", "scripts", "skills", "shared"]);
+	syncCoreInto(MUSEPI_PKG, "packages/musepi", ["assets", "scripts", "skills", "shared", "agents", "rules"]);
 
 	replaceDir(AGY_PKG, DIST_AGY);
 	replaceDir(MUSEPI_PKG, DIST_MUSEPI);

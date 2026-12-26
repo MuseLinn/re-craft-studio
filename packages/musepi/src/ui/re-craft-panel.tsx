@@ -47,10 +47,29 @@ interface LocalImg {
 	h: number;
 }
 
+interface DoctorTile {
+	name: string;
+	ok: boolean;
+	opt: boolean;
+	meta: string;
+}
+
+interface ArtifactPreview {
+	kind?: string;
+	path?: string;
+	name?: string;
+	sizeBytes?: number;
+	entries?: string[];
+	data?: unknown;
+	preview?: string | null;
+	target?: TargetInfo;
+}
+
 interface PanelProps {
 	extensionCall?: (method: string, params?: unknown) => Promise<unknown>;
 	sessionId?: string | null;
 	cwd?: string;
+	panelTab?: { target: string | null };
 }
 
 function detectHostTheme(): "light" | "dark" {
@@ -93,7 +112,7 @@ function readImageFile(file: File): Promise<LocalImg | null> {
 	});
 }
 
-export function ReCraftPanel({ extensionCall }: PanelProps): ReactNode {
+export function ReCraftPanel({ extensionCall, panelTab }: PanelProps): ReactNode {
 	const [tab, setTab] = React.useState<"visual" | "tokens" | "ledger">("visual");
 	const [vp, setVp] = React.useState<"desktop" | "tablet" | "mobile">("desktop");
 	const [diffMode, setDiffMode] = React.useState<"split" | "onion" | "pixel">("split");
@@ -103,6 +122,10 @@ export function ReCraftPanel({ extensionCall }: PanelProps): ReactNode {
 	const [targets, setTargets] = React.useState<TargetInfo[]>([]);
 	const [selectedSlug, setSelectedSlug] = React.useState("");
 	const [craftReady, setCraftReady] = React.useState(false);
+	const [engineTiles, setEngineTiles] = React.useState<DoctorTile[]>([]);
+	const [artifactPath, setArtifactPath] = React.useState("");
+	const [artifactPreview, setArtifactPreview] = React.useState<ArtifactPreview | null>(null);
+	const [artifactBusy, setArtifactBusy] = React.useState(false);
 	const [busy, setBusy] = React.useState(false);
 	const [notice, setNotice] = React.useState("");
 	const [demoEnabled, setDemoEnabled] = React.useState(false);
@@ -139,22 +162,83 @@ export function ReCraftPanel({ extensionCall }: PanelProps): ReactNode {
 		if (!extensionCall) return;
 		try {
 			const res = (await extensionCall("status")) as {
-				doctor?: { core?: { craftAnything?: { ready?: boolean } } };
+				doctor?: {
+					core?: {
+						rea?: { ready?: boolean; reaReady?: boolean; mode?: string; source?: string };
+						craftAnything?: { ready?: boolean; version?: string; source?: string };
+					};
+					optionalBackends?: Array<{ name?: string; installed?: boolean; version?: string }>;
+				};
 				workspace?: { mode?: string; targets?: TargetInfo[] };
 				bootstrap?: { analysisMode?: string };
 			};
-			setCraftReady(Boolean(res.doctor?.core?.craftAnything?.ready));
+			const rea = res.doctor?.core?.rea;
+			const craft = res.doctor?.core?.craftAnything;
+			const ready = Boolean(craft?.ready);
+			setCraftReady(ready);
+			const optionals = Array.isArray(res.doctor?.optionalBackends) ? res.doctor.optionalBackends : [];
+			setEngineTiles([
+				{
+					name: "REA",
+					ok: Boolean(rea?.ready ?? rea?.reaReady ?? true),
+					opt: false,
+					meta: String(rea?.mode ?? rea?.source ?? "npx rea-agents"),
+				},
+				{
+					name: "Craft CLI",
+					ok: ready,
+					opt: false,
+					meta: String(craft?.version ?? craft?.source ?? (ready ? "ready" : "未安装")),
+				},
+				...["ghidra", "rizin", "frida", "adb"].map((k) => {
+					const hit = optionals.find((b) => String(b.name).toLowerCase() === k);
+					return {
+						name: k.charAt(0).toUpperCase() + k.slice(1),
+						ok: Boolean(hit?.installed),
+						opt: true,
+						meta: hit?.installed ? String(hit.version ?? "ready") : "按需安装",
+					};
+				}),
+			]);
 			const list = Array.isArray(res.workspace?.targets) ? res.workspace.targets : [];
 			setTargets(list);
-			if (list.length > 0 && !list.some((t) => t.slug === selectedSlug)) {
-				setSelectedSlug(list[0]!.slug);
-			}
+			setSelectedSlug((cur) => {
+				if (list.length === 0) return "";
+				return list.some((t) => t.slug === cur) ? cur : list[0]!.slug;
+			});
 			const m = res.workspace?.mode ?? res.bootstrap?.analysisMode;
 			if (m === "deep" || m === "clean-room") setMode(m);
 		} catch (err) {
 			setNotice(err instanceof Error ? err.message : String(err));
 		}
-	}, [extensionCall, selectedSlug]);
+	}, [extensionCall]);
+
+	const openArtifact = React.useCallback(async (overridePath?: string) => {
+		const trimmed = (overridePath ?? artifactPath).trim();
+		if (!extensionCall || !trimmed) {
+			setNotice("请输入 .recraft.json 或 .cany 文件/目录路径。");
+			return;
+		}
+		if (overridePath !== undefined) setArtifactPath(trimmed);
+		setArtifactBusy(true);
+		try {
+			const res = (await extensionCall("readArtifact", { path: trimmed })) as ArtifactPreview;
+			setArtifactPreview(res);
+			setNotice(`已读取 ${res.name ?? trimmed}`);
+		} catch (err) {
+			setArtifactPreview(null);
+			setNotice(err instanceof Error ? err.message : String(err));
+		} finally {
+			setArtifactBusy(false);
+		}
+	}, [extensionCall, artifactPath]);
+
+	React.useEffect(() => {
+		const target = panelTab?.target?.trim();
+		if (!target || !extensionCall) return;
+		setTab("ledger");
+		void openArtifact(target);
+	}, [extensionCall, panelTab?.target]);
 
 	React.useEffect(() => {
 		void refresh();
@@ -407,6 +491,42 @@ export function ReCraftPanel({ extensionCall }: PanelProps): ReactNode {
 					: "待导入";
 	const dimMismatch = Boolean(legend.refSize && legend.candSize && legend.refSize !== legend.candSize);
 
+	const renderEngineMatrix = () => {
+		if (engineTiles.length === 0) return null;
+		return (
+			<div className="rc-card" style={{ display: "grid", gap: 6 }}>
+				<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+					<span style={{ fontWeight: 600 }}>引擎环境矩阵</span>
+					<span className={craftReady ? "rc-badge rc-badge-ok" : "rc-badge rc-badge-warn"}>
+						{craftReady ? "CORE READY" : "NEEDS BOOTSTRAP"}
+					</span>
+				</div>
+				<div className="rc-engine-grid">
+					{engineTiles.map((e) => {
+						const cls = e.ok ? "rc-badge rc-badge-ok" : e.opt ? "rc-badge rc-badge-cyan" : "rc-badge rc-badge-err";
+						const label = e.ok ? "READY" : e.opt ? "OPT" : "MISSING";
+						return (
+							<div key={e.name} className="rc-tool-tile">
+								<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+									<span style={{ fontWeight: 600, fontSize: 11 }}>{e.name}</span>
+									<span className={cls}>{label}</span>
+								</div>
+								<div className="rc-mono rc-muted" title={e.meta} style={{ fontSize: 10, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+									{e.meta}
+								</div>
+							</div>
+						);
+					})}
+				</div>
+				{!craftReady ? (
+					<div className="rc-muted" style={{ fontSize: 11 }}>
+						缺失 Craft Anything CLI：免装 Rust，点击右上角「一键自举」自动校验 SHA-256。
+					</div>
+				) : null}
+			</div>
+		);
+	};
+
 	return (
 		<div className="rc-panel">
 			<div className="rc-header">
@@ -417,7 +537,24 @@ export function ReCraftPanel({ extensionCall }: PanelProps): ReactNode {
 						{craftReady ? "READY" : "待自举"}
 					</span>
 				</div>
-				<div style={{ display: "flex", gap: 6 }}>
+				<div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+					<select
+						className="rc-select"
+						aria-label="选择目标"
+						value={selectedSlug}
+						disabled={targets.length === 0}
+						onChange={(e) => setSelectedSlug((e.target as HTMLSelectElement).value)}
+					>
+						{targets.length === 0 ? (
+							<option value="">无活跃目标</option>
+						) : (
+							targets.map((t) => (
+								<option key={t.slug} value={t.slug}>
+									{t.slug}
+								</option>
+							))
+						)}
+					</select>
 					<button type="button" className="rc-btn" onClick={() => void toggleMode()}>
 						{mode === "deep" ? "Deep" : "Clean"}
 					</button>
@@ -447,6 +584,7 @@ export function ReCraftPanel({ extensionCall }: PanelProps): ReactNode {
 
 			<div className="rc-body">
 				{notice ? <div className="rc-card rc-notice">{notice}</div> : null}
+				{!craftReady ? renderEngineMatrix() : null}
 
 				{tab === "visual" ? (
 					<div className="rc-card" style={{ display: "grid", gap: 8 }}>
@@ -802,6 +940,47 @@ export function ReCraftPanel({ extensionCall }: PanelProps): ReactNode {
 								))}
 							</div>
 						) : null}
+
+						{craftReady ? renderEngineMatrix() : null}
+
+						<div className="rc-card" style={{ display: "grid", gap: 6 }}>
+							<div style={{ fontWeight: 600 }}>Artifact 查看器（.recraft.json / .cany）</div>
+							<div className="rc-artifact-row">
+								<input
+									type="text"
+									className="rc-input rc-mono"
+									aria-label="Artifact 文件路径"
+									placeholder=".agents/re-craft/<slug>/tokens.json 或 *.cany"
+									value={artifactPath}
+									onChange={(e) => setArtifactPath((e.target as HTMLInputElement).value)}
+									onKeyDown={(e) => {
+										if (e.key === "Enter") void openArtifact();
+									}}
+								/>
+								<button type="button" className="rc-btn" disabled={artifactBusy} onClick={() => void openArtifact()}>
+									{artifactBusy ? "读取中…" : "打开"}
+								</button>
+							</div>
+							{artifactPreview ? (
+								<div style={{ display: "grid", gap: 4 }}>
+									<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+										<span className="rc-mono" style={{ fontSize: 11 }}>{artifactPreview.name ?? artifactPreview.path}</span>
+										<span className="rc-badge rc-badge-cyan">{artifactPreview.kind ?? "artifact"}</span>
+									</div>
+									{Array.isArray(artifactPreview.entries) ? (
+										<div className="rc-mono rc-muted" style={{ fontSize: 10.5 }}>
+											目录条目：{artifactPreview.entries.slice(0, 12).join(", ")}
+											{artifactPreview.entries.length > 12 ? ` …(+${artifactPreview.entries.length - 12})` : ""}
+										</div>
+									) : null}
+									<pre className="rc-artifact-pre rc-mono">
+										{artifactPreview.data !== undefined
+											? JSON.stringify(artifactPreview.data, null, 2)
+											: artifactPreview.preview ?? (artifactPreview.target ? JSON.stringify({ slug: artifactPreview.target.slug, stages: artifactPreview.target.stages, verdict: artifactPreview.target.ledger?.verdict }, null, 2) : "无可预览内容")}
+									</pre>
+								</div>
+							) : null}
+						</div>
 					</>
 				) : null}
 			</div>

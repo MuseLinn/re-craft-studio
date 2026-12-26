@@ -12,17 +12,21 @@ import {
 	type AnalysisDepth,
 	BOOTSTRAP_SCRIPT,
 	DOCTOR_SCRIPT,
+	evaluatePreToolGuard,
 	formatPromptSection,
+	loadAgentDefinitions,
 	loadWorkspaceState,
 	persistAnalysisMode,
 	readBootstrapState,
+	readWorkspaceArtifact,
 	runNodeScript,
 	safeParseJson,
+	type SubagentDef,
 	VALID_DEPTHS,
 } from "./runtime-service";
 
 export const name = "musepi-re-craft-studio";
-export const inject = ["tools", "commands", "systemPrompt", "settings", "slots", "rpc"] as const;
+export const inject = ["tools", "commands", "systemPrompt", "settings", "slots", "rpc", "subagents"] as const;
 
 interface ReCraftConfig {
 	"reCraftStudio.defaultDepth"?: string;
@@ -104,6 +108,17 @@ interface PluginAPI {
 	rpc: {
 		register: (method: string, handler: (value: unknown, rpcCtx: RpcContext) => unknown | Promise<unknown>) => void;
 	};
+	subagents: {
+		register: (def: SubagentDef) => { name: string; dispose: () => void };
+	};
+	on: (
+		event: "tool_call",
+		listener: (event: {
+			toolName: string;
+			input?: Record<string, unknown>;
+			toolCallId?: string;
+		}) => Promise<{ block: true; reason?: string } | undefined> | { block: true; reason?: string } | undefined,
+	) => unknown;
 }
 
 export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
@@ -183,6 +198,11 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 	});
 
 	ctx.rpc.register("workspace", async (_value, rpcCtx) => loadWorkspaceState(rpcCtx?.cwd));
+
+	ctx.rpc.register("readArtifact", async (value) => {
+		const rawPath = value && typeof value === "object" ? (value as { path?: unknown }).path : "";
+		return readWorkspaceArtifact(String(rawPath ?? ""));
+	});
 
 	ctx.rpc.register("setMode", async (value) => {
 		const raw = value && typeof value === "object" ? (value as { mode?: unknown }).mode : "clean-room";
@@ -287,13 +307,6 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 		availability: "always",
 	});
 
-	ctx.slots.register({
-		slot: "conversation.input.right",
-		moduleUrl: "./ui/mode-pill.tsx",
-		label: "Clean / Deep 模式",
-		order: 60,
-	});
-
 	// 5. Register slash commands
 	ctx.commands.register("re-doctor", {
 		description: "Diagnose RE & Craft Studio engines (REA, craft-anything-cli, optional RE backends).",
@@ -315,7 +328,21 @@ export function apply(ctx: PluginAPI, config: ReCraftConfig = {}): void {
 		},
 	});
 
-	// 6. System prompt contract
+	// 6. Specialized subagents synced from core/agents/
+	for (const agent of loadAgentDefinitions()) {
+		ctx.subagents.register(agent);
+	}
+
+	// 7. Runtime tool_call safety guard (same logic as Antigravity hooks.json PreToolUse)
+	ctx.on("tool_call", async (event) => {
+		const verdict = await evaluatePreToolGuard(event.toolName, event.input);
+		if (verdict.decision === "deny") {
+			return { block: true, reason: verdict.reason };
+		}
+		return undefined;
+	});
+
+	// 8. System prompt contract (includes core/rules/clean-room-and-evidence.md)
 	ctx.systemPrompt.section({
 		name: "re-craft-studio-contract",
 		order: 85,

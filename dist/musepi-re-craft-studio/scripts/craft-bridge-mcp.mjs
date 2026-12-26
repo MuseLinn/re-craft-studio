@@ -40,7 +40,7 @@ import {
 } from "./workspace-state.mjs";
 
 const SERVER_NAME = "re-craft-bridge";
-const SERVER_VERSION = "1.2.3";
+const SERVER_VERSION = "1.2.4";
 const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const IS_MUSEPI_CLIENT = process.argv.includes("--client=musepi");
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -1312,7 +1312,7 @@ const proxyManager = new ProxyManager();
 function getMergedToolsList() {
 	const stripUiMeta = (def) => {
 		if (!IS_MUSEPI_CLIENT) return def;
-		// MusePi already mounts native Cordis UI (panel.tab.re-craft, tool-view.tsx, mode-pill.tsx).
+		// MusePi already mounts native Cordis UI (panel.tab.re-craft, tool-view.tsx).
 		// Strip MCP Apps _meta.ui so ContextPanel.tsx doesn't auto-project duplicate right-panel tabs.
 		// Keep `re_craft_set_mode` visible so the model can switch modes after user consent.
 		if (def.name === "re_craft_file_viewer" || def.name.startsWith("re_craft_ui_") || def.name === "re_craft_open_workbench") {
