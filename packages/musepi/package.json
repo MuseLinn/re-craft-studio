@@ -1,13 +1,16 @@
 {
   "name": "musepi-re-craft-studio",
   "version": "1.2.2",
-  "private": true,
   "type": "module",
   "license": "Apache-2.0",
   "homepage": "https://github.com/MuseLinn/re-craft-studio",
   "repository": {
     "type": "git",
-    "url": "https://github.com/MuseLinn/re-craft-studio.git"
+    "url": "git+https://github.com/MuseLinn/re-craft-studio.git",
+    "directory": "packages/musepi"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "description": "全栈逆向取证与高保真参考复现工作台：协同 REA 深度逆向与 Craft Anything 净室采集对比，内置零依赖首次自动安装校验与三轨验收闭环。",
   "main": "./src/index.ts",
