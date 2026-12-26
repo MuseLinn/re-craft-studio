@@ -3,7 +3,7 @@
 同源双端工程：同时交付 **纯 Antigravity 原生满配版** 与 **纯 MusePi Track A 原生满配版** 两个独立自包含、零第三方 npm 依赖、内置全新电脑自动下载校验安装的插件包。
 
 - **REA (`morluto/rea`)**：全栈深度逆向主力（原生二进制 PE/ELF/Mach-O、Electron/ASAR、Wakaru JS、.NET、Android/JVM、Frida 运行时追踪）。
-- **Craft Anything (`storytold/craft-anything`) 裁剪桥**：仅白名单暴露 16 个互补工具（净室多视口/交互态采集与本地 stand-in、跨端应用图谱、像素/快照/走查/账本验收），硬拦截 `rebuild_*` 外部 Agent 套娃。
+- **Craft Anything (`storytold/craft-anything`) 裁剪桥**：仅白名单暴露 16 个互补工具与 5 个核心目标/会话工具（`core_target_*` / `core_session_show`），仅深度模式可用的工具需由用户确认后切换至 Deep 模式（`re_craft_set_mode`），硬拦截 `rebuild_*` 外部 Agent 套娃。
 - **首次使用零配置自举**：自动识别 OS/架构，从 GitHub Releases 下载官方便携包并强制 **SHA-256** 校验，提取 `craft-anything-cli` 至 `~/.re-craft-studio/bin/`（免装 Rust）。
 
 ## 目录结构
@@ -30,7 +30,7 @@ re-craft-studio/
 > `agy plugin install` 目前支持本地目录或 `plugin@marketplace`（`agy plugin validate` 额外支持 GitHub URL / `.zip`）。
 
 ```powershell
-# 克隆后安装（或下载 Release 中的 antigravity-re-craft-studio-1.2.0.zip 解压）
+# 克隆后安装（或下载 Release 中的 antigravity-re-craft-studio-1.2.1.zip 解压）
 git clone https://github.com/MuseLinn/re-craft-studio.git
 agy plugin validate --strict ./re-craft-studio/dist/antigravity-re-craft-studio
 agy plugin install ./re-craft-studio/dist/antigravity-re-craft-studio
@@ -41,14 +41,17 @@ agy plugin validate --strict https://github.com/MuseLinn/re-craft-studio/tree/ma
 
 ### 2. MusePi
 
-> `musepi plugin install` 支持 npm 包、Git 仓库、`https://.../*.tgz` 压缩包与本地目录（自动 `link`）。
+> `musepi plugin install` 支持 npm 包、Git 仓库、`https://.../*.tgz` 压缩包与本地目录（MusePi ≥ 0.8.5 为**复制**安装，≤ 0.8.4 为链接；开发热重载请使用 `musepi plugin link <dir>`）。
 
 ```powershell
 # 方式 A：直接从 GitHub Release tarball 一键安装（推荐）
-musepi plugin install https://github.com/MuseLinn/re-craft-studio/releases/download/v1.2.0/musepi-re-craft-studio-1.2.0.tgz
+musepi plugin install https://github.com/MuseLinn/re-craft-studio/releases/download/v1.2.1/musepi-re-craft-studio-1.2.1.tgz
 
-# 方式 B：克隆后本地链接安装（或 GUI 设置 → 插件 → 本地路径/拖入文件夹）
+# 方式 B：克隆后本地复制安装（或 GUI 设置 → 插件 → 本地路径/拖入文件夹）
 musepi plugin install ./re-craft-studio/dist/musepi-re-craft-studio
+
+# 开发热重载（符号链接）
+musepi plugin link ./re-craft-studio/packages/musepi
 ```
 
 ## 常用开发与自检命令
